@@ -831,3 +831,44 @@ table.data-table tr:hover td { background: #f8fafc; }
   .matrix-grid { grid-template-columns: repeat(3, 72px); }
   .fig-cell { width: 72px; height: 72px; }
 }
+
+/* ================= FIX LAYOUT & PERFORMA RENDER ================= */
+svg {
+  max-width: 100%;
+  display: block;
+}
+
+.hero-illus-wrap svg,
+.dash-hero svg {
+  width: 100%;
+  height: auto;
+  max-height: 210px;
+  margin: 0 auto;
+}
+
+.brand img {
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.topbar-inner {
+  min-height: 62px;
+}
+
+.auth-wrapper {
+  align-items: stretch;
+}
+
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.page-container {
+  contain: layout style;
+}
+
+.num-grid {
+  contain: content;
+}
