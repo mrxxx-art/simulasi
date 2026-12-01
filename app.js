@@ -1227,7 +1227,6 @@
               <div style="white-space:pre-line;margin-bottom:10px;font-size:0.95rem;">${esc(r.text)}</div>
               ${renderVisualStage(r.visual)}
               <div style="display:grid;gap:6px;font-size:0.88rem;margin-top:8px;">
-<div style="display:grid;gap:6px;font-size:0.88rem;margin-top:8px;">
                 ${(r.options || []).map(o => {
                   const isK = o.key === r.correctKey;
                   const isC = o.key === r.chosen;
