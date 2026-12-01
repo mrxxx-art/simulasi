@@ -48,7 +48,7 @@
     el.className = 'toast ' + (type === 'ok' ? 'ok' : type === 'err' ? 'err' : '');
     el.textContent = msg;
     box.appendChild(el);
-    setTimeout(() => { el.remove(); }, 3500);
+    setTimeout(() => { el.remove(); }, type === 'err' ? 6500 : 3500);
   }
 
   function formatDateTime(iso) {
@@ -1227,15 +1227,17 @@
               <div style="white-space:pre-line;margin-bottom:10px;font-size:0.95rem;">${esc(r.text)}</div>
               ${renderVisualStage(r.visual)}
               <div style="display:grid;gap:6px;font-size:0.88rem;margin-top:8px;">
+<div style="display:grid;gap:6px;font-size:0.88rem;margin-top:8px;">
                 ${(r.options || []).map(o => {
                   const isK = o.key === r.correctKey;
                   const isC = o.key === r.chosen;
                   return `
-                    <div style="padding:7px 10px;border-radius:8px;background:${isK ? '#ecfdf5' : isC ? '#eff6ff' : '#f8fafc'};border:1px solid ${isK ? '#6ee7b7' : isC ? '#93c5fd' : '#e2e8f0'};">
-                      <strong>${esc(o.key)}.</strong> ${esc(o.text)}
-                      ${r.subtes === 'TKP' ? `<span class="badge badge-slate" style="margin-left:6px;">Bobot ${o.score}</span>` : ''}
-                      ${isK ? `<span class="badge badge-green" style="margin-left:6px;">Terbaik</span>` : ''}
-                      ${isC ? `<span class="badge badge-blue" style="margin-left:6px;">Pilihan Anda</span>` : ''}
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 10px;border-radius:8px;background:${isK ? '#ecfdf5' : isC ? '#eff6ff' : '#f8fafc'};border:1px solid ${isK ? '#6ee7b7' : isC ? '#93c5fd' : '#e2e8f0'};">
+                      <strong>${esc(o.key)}.</strong>
+                      ${o.visual ? renderFiguralCellSVG(o.visual, 56) : `<span>${esc(o.text)}</span>`}
+                      ${r.subtes === 'TKP' ? `<span class="badge badge-slate">Bobot ${o.score}</span>` : ''}
+                      ${isK ? `<span class="badge badge-green">Terbaik</span>` : ''}
+                      ${isC ? `<span class="badge badge-blue">Pilihan Anda</span>` : ''}
                     </div>`;
                 }).join('')}
               </div>
@@ -1308,13 +1310,20 @@
 
     return `
       <div class="section-head">
-        <h2>Panel Monitoring & Pengelolaan Peserta</h2>
+        <div>
+          <h2>Panel Monitoring & Pengelolaan Peserta</h2>
+          <div style="margin-top:6px;">
+            <span class="badge ${d.summary.hasGeminiKey ? 'badge-green' : 'badge-red'}">
+              ${d.summary.hasGeminiKey ? 'Status AI: API Key Terpasang' : 'Status AI: API Key Belum Diatur'}
+            </span>
+          </div>
+        </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
           <button id="btn-mgr-refresh" class="btn btn-outline btn-sm">Segarkan Data</button>
+          <button id="btn-set-apikey" class="btn btn-warning btn-sm">Atur API Key AI</button>
           <button id="btn-gen-ai" class="btn btn-success btn-sm">Tambah Soal AI (${d.summary.extraAiBankCount})</button>
         </div>
       </div>
-
       <section class="grid-4" style="margin-bottom:22px;">
         <div class="stat-tile"><div class="label">Total Peserta</div><div class="val">${d.summary.totalUsers}</div></div>
         <div class="stat-tile" style="border-bottom-color:#d97706;"><div class="label">Pengajuan Buka Menu</div><div class="val">${d.summary.pendingRequests}</div></div>
@@ -1529,7 +1538,42 @@
       document.querySelectorAll('[data-mgr-detail]').forEach(btn => {
         btn.addEventListener('click', () => openHistoryDetail(btn.getAttribute('data-mgr-detail'), true));
       });
-
+      document.getElementById('btn-set-apikey')?.addEventListener('click', () => {
+        showModal(`
+          <h3 style="margin-bottom:8px;">Atur Gemini API Key</h3>
+          <p style="font-size:0.88rem;color:#475569;margin-bottom:14px;">
+            Tempel API Key dari Google AI Studio (<code>AIza...</code>) atau Vertex AI (<code>AQ....</code>). Kunci disimpan aman di server Apps Script.
+          </p>
+          <div class="form-group">
+            <label for="inp-gemini-key">GEMINI_API_KEY</label>
+            <input id="inp-gemini-key" class="input-control" type="password" placeholder="Tempel API Key di sini..." autocomplete="off" />
+          </div>
+          <div style="display:flex;gap:10px;justify-content:flex-end;">
+            <button id="m-key-cancel" class="btn btn-outline">Batal</button>
+            <button id="m-key-save" class="btn btn-primary">Simpan API Key</button>
+          </div>
+        `);
+        document.getElementById('m-key-cancel')?.addEventListener('click', closeModal);
+        document.getElementById('m-key-save')?.addEventListener('click', async (ev) => {
+          const val = (document.getElementById('inp-gemini-key')?.value || '').trim();
+          if (val.length < 15) { toast('Tempel API Key yang valid terlebih dahulu.', 'err'); return; }
+          const b = ev.currentTarget;
+          b.disabled = true;
+          b.textContent = 'Menyimpan...';
+          try {
+            const res = await apiCall('adminSetApiKey', { apiKey: val });
+            if (!res.ok) throw new Error(res.error);
+            toast(res.message, 'ok');
+            closeModal();
+            await loadManagerOverview();
+          } catch (err) {
+            toast(err.message, 'err');
+            b.disabled = false;
+            b.textContent = 'Simpan API Key';
+          }
+        });
+      });
+      
       document.getElementById('btn-gen-ai')?.addEventListener('click', async (e) => {
         const btn = e.currentTarget;
         btn.disabled = true;
