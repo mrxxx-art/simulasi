@@ -5,6 +5,7 @@
   const STORAGE_TOKEN = 'cat2026_session_token';
   const STORAGE_USER = 'cat2026_user_cache';
   const STORAGE_EXAM = 'cat2026_active_exam_v1';
+  const STORAGE_HIST = 'cat2026_history_cache';
 
   const state = {
     token: localStorage.getItem(STORAGE_TOKEN) || '',
@@ -12,24 +13,20 @@
     route: '/masuk',
     authMode: 'login',
     guideTab: 'ringkasan',
-    historyList: [],
-    historyLoaded: false,
+    historyList: safeJsonParse(sessionStorage.getItem(STORAGE_HIST), []),
+    historyLoaded: Boolean(sessionStorage.getItem(STORAGE_HIST)),
+    historyFetching: false,
     activeDetail: null,
     detailReviewFilter: 'ALL',
-    // Exam state
     exam: safeJsonParse(localStorage.getItem(STORAGE_EXAM), null),
     examTimerId: null,
     navSubFilter: 'ALL',
-    // Manager state
     mgrData: null,
+    mgrFetching: false,
     mgrSearch: '',
     mgrFilter: 'ALL',
     mgrTab: 'peserta'
   };
-
-  // ==========================================================================
-  // UTILITIES & SECURITY HELPERS
-  // ==========================================================================
 
   function safeJsonParse(str, fallback) {
     try { return str ? JSON.parse(str) : fallback; } catch { return fallback; }
@@ -51,7 +48,7 @@
     el.className = 'toast ' + (type === 'ok' ? 'ok' : type === 'err' ? 'err' : '');
     el.textContent = msg;
     box.appendChild(el);
-    setTimeout(() => { el.remove(); }, 3800);
+    setTimeout(() => { el.remove(); }, 3500);
   }
 
   function formatDateTime(iso) {
@@ -78,7 +75,6 @@
     return `${m} mnt ${s} dtk`;
   }
 
-  // Pengiriman text/plain agar bebas CORS preflight ke Google Apps Script Web App
   async function apiCall(action, payload = {}) {
     const body = Object.assign({ action }, payload);
     if (state.token && !body.token) body.token = state.token;
@@ -90,13 +86,11 @@
       redirect: 'follow'
     });
     const text = await res.text();
-    let data;
     try {
-      data = JSON.parse(text);
+      return JSON.parse(text);
     } catch {
       throw new Error('Respons server tidak valid.');
     }
-    return data;
   }
 
   function saveSession(token, user) {
@@ -117,6 +111,7 @@
     localStorage.removeItem(STORAGE_TOKEN);
     localStorage.removeItem(STORAGE_USER);
     localStorage.removeItem(STORAGE_EXAM);
+    sessionStorage.removeItem(STORAGE_HIST);
   }
 
   function hasAccess() {
@@ -124,7 +119,7 @@
   }
 
   // ==========================================================================
-  // DYNAMIC URL & TAB TITLE ROUTER
+  // HASH ROUTER (AMAN DI GITHUB PAGES & CLOUDFLARE PAGES)
   // ==========================================================================
 
   const ROUTE_TITLES = {
@@ -141,16 +136,20 @@
     '/manajemen': 'Panel Manajemen & Monitoring | CAT SKD CPNS 2026'
   };
 
+  function getRouteFromHash() {
+    const h = window.location.hash.replace(/^#/, '').trim();
+    if (h && h.startsWith('/')) return h;
+    return '/beranda';
+  }
+
   function navigate(path, replace = false) {
     let target = path || '/beranda';
 
-    // Proteksi rute berdasarkan status login & akses menu
     if (!state.token || !state.user) {
       if (target !== '/masuk' && target !== '/daftar') target = '/masuk';
     } else if (!hasAccess()) {
       target = '/akses-menu';
     } else if (state.exam && target !== '/ruang-ujian') {
-      // Jika sedang ada sesi ujian aktif, arahkan kembali ke ruang ujian
       target = '/ruang-ujian';
     } else if (target === '/masuk' || target === '/daftar' || target === '/' || target === '/akses-menu') {
       target = '/beranda';
@@ -162,30 +161,33 @@
     const baseTitle = ROUTE_TITLES[target] || 'CAT SKD CPNS 2026';
     document.title = baseTitle;
 
-    if (window.location.pathname !== target) {
-      try {
-        if (replace) window.history.replaceState({ route: target }, baseTitle, target);
-        else window.history.pushState({ route: target }, baseTitle, target);
-      } catch {
-        window.location.hash = '#' + target;
+    const desiredHash = '#' + target;
+    if (window.location.hash !== desiredHash) {
+      if (replace) {
+        try { window.history.replaceState(null, baseTitle, desiredHash); }
+        catch { window.location.hash = desiredHash; }
+      } else {
+        window.location.hash = desiredHash;
       }
     }
+
     render();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
-  window.addEventListener('popstate', () => {
-    navigate(window.location.pathname || '/beranda', true);
+  window.addEventListener('hashchange', () => {
+    const r = getRouteFromHash();
+    if (r !== state.route) navigate(r, true);
   });
 
   // ==========================================================================
-  // 3D COMPUTER-BASED TEST SVG ILLUSTRATIONS & FIGURAL RENDERER
+  // SVG ILLUSTRATIONS & FIGURAL RENDERER
   // ==========================================================================
 
   function renderWorkstationSVG(compact = false) {
     const h = compact ? 150 : 210;
     return `
-      <svg viewBox="0 0 420 220" width="100%" height="${h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ilustrasi Komputer Ujian CAT">
+      <svg viewBox="0 0 420 220" width="420" height="${h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ilustrasi Komputer Ujian CAT">
         <defs>
           <linearGradient id="deskG" x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.25"/>
@@ -201,22 +203,18 @@
           </linearGradient>
         </defs>
         <ellipse cx="210" cy="198" rx="168" ry="15" fill="url(#deskG)"/>
-        <!-- Monitor 3D -->
         <rect x="76" y="20" width="248" height="148" rx="14" fill="#334155"/>
         <rect x="72" y="16" width="248" height="148" rx="14" fill="url(#monG)" stroke="#64748b" stroke-width="2"/>
         <rect x="84" y="28" width="224" height="122" rx="8" fill="url(#scrG)"/>
-        <!-- Header Layar CAT -->
         <rect x="84" y="28" width="224" height="22" rx="6" fill="#1e3a8a"/>
         <circle cx="96" cy="39" r="3.5" fill="#38bdf8"/>
         <rect x="106" y="36" width="68" height="6" rx="3" fill="#93c5fd"/>
         <rect x="252" y="34" width="46" height="10" rx="5" fill="#10b981"/>
-        <!-- Konten Soal di Layar -->
         <rect x="94" y="60" width="132" height="8" rx="4" fill="#1e293b" opacity="0.8"/>
         <rect x="94" y="74" width="110" height="6" rx="3" fill="#64748b" opacity="0.7"/>
         <rect x="94" y="90" width="124" height="12" rx="4" fill="#2563eb" opacity="0.2" stroke="#2563eb" stroke-width="1.2"/>
         <rect x="94" y="108" width="124" height="10" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
         <rect x="94" y="124" width="124" height="10" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-        <!-- Grid Nomor di Layar -->
         <rect x="234" y="60" width="64" height="76" rx="6" fill="#ffffff" stroke="#cbd5e1"/>
         <rect x="241" y="68" width="12" height="12" rx="3" fill="#10b981"/>
         <rect x="258" y="68" width="12" height="12" rx="3" fill="#10b981"/>
@@ -227,10 +225,8 @@
         <rect x="241" y="102" width="12" height="12" rx="3" fill="#e2e8f0"/>
         <rect x="258" y="102" width="12" height="12" rx="3" fill="#e2e8f0"/>
         <rect x="275" y="102" width="12" height="12" rx="3" fill="#e2e8f0"/>
-        <!-- Stand Monitor -->
         <path d="M174 164h48l8 22h-64z" fill="#64748b"/>
         <rect x="148" y="184" width="100" height="8" rx="4" fill="#94a3b8"/>
-        <!-- Floating 3D Badge Skor -->
         <g transform="translate(296, 108)">
           <rect x="0" y="0" width="96" height="58" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
           <circle cx="22" cy="29" r="12" fill="#10b981"/>
@@ -238,7 +234,6 @@
           <text x="41" y="25" fill="#94a3b8" font-size="9" font-weight="700">CAT 2026</text>
           <text x="41" y="40" fill="#ffffff" font-size="13" font-weight="800">110 SOAL</text>
         </g>
-        <!-- Floating 3D Timer -->
         <g transform="translate(20, 44)">
           <rect x="0" y="0" width="74" height="44" rx="10" fill="#2563eb" stroke="#93c5fd" stroke-width="1.5"/>
           <text x="37" y="19" text-anchor="middle" fill="#dbeafe" font-size="8.5" font-weight="700">DURASI</text>
@@ -247,9 +242,10 @@
       </svg>`;
   }
 
+  let patCounter = 0;
   function renderFiguralCellSVG(cell, size = 76) {
     if (!cell) return '<div class="fig-cell question-mark">?</div>';
-    const uid = 'pat_' + Math.random().toString(36).slice(2, 8);
+    const uid = 'p' + (++patCounter);
     const fillAttr =
       cell.fill === 'solid' ? '#1e3a8a'
       : cell.fill === 'striped' ? `url(#${uid})`
@@ -272,16 +268,12 @@
       case 'pentagon':
         shapeSvg = `<polygon points="50,16 82,40 70,78 30,78 18,40" fill="${fillAttr}" stroke="#0f172a" stroke-width="3.5" stroke-linejoin="round"/>`;
         break;
-      case 'arrow':
       default:
         shapeSvg = `<polygon points="50,15 80,47 62,47 62,82 38,82 38,47 20,47" fill="${fillAttr}" stroke="#0f172a" stroke-width="3.2" stroke-linejoin="round"/>`;
         break;
     }
 
-    // Penanda arah kecil di sudut atas agar rotasi selalu terbaca jelas bahkan pada persegi/lingkaran
     const notch = `<circle cx="50" cy="11" r="3.2" fill="#ef4444"/>`;
-
-    // Titik indikator di bagian bawah kotak
     const dotsCount = Number(cell.dots || 1);
     const dotXs = dotsCount === 1 ? [50] : dotsCount === 2 ? [38, 62] : [30, 50, 70];
     const dotsSvg = dotXs.map(x => `<circle cx="${x}" cy="92" r="4" fill="#0f172a"/>`).join('');
@@ -307,12 +299,7 @@
   function renderVisualStage(visual) {
     if (!visual) return '';
     if (visual.kind === 'matrix3x3' && Array.isArray(visual.cells)) {
-      return `
-        <div class="visual-stage">
-          <div class="matrix-grid">
-            ${visual.cells.map(c => renderFiguralCellSVG(c, 74)).join('')}
-          </div>
-        </div>`;
+      return `<div class="visual-stage"><div class="matrix-grid">${visual.cells.map(c => renderFiguralCellSVG(c, 74)).join('')}</div></div>`;
     }
     if (visual.kind === 'analogy') {
       return `
@@ -403,7 +390,7 @@
       <header class="topbar">
         <div class="topbar-inner">
           <div class="brand" id="brand-home">
-            <img src="/favicon.svg" alt="Logo CAT 2026" />
+            <img src="./favicon.svg" alt="Logo CAT 2026" />
             <span>CAT SKD CPNS 2026</span>
           </div>
           <nav class="nav-links">
@@ -421,26 +408,21 @@
   }
 
   function bindTopbarEvents() {
-    const brand = document.getElementById('brand-home');
-    if (brand) brand.addEventListener('click', () => navigate(hasAccess() ? '/beranda' : '/akses-menu'));
-
+    document.getElementById('brand-home')?.addEventListener('click', () => navigate(hasAccess() ? '/beranda' : '/akses-menu'));
     document.querySelectorAll('[data-nav]').forEach(btn => {
       btn.addEventListener('click', () => navigate(btn.getAttribute('data-nav')));
     });
-
-    const btnOut = document.getElementById('btn-logout');
-    if (btnOut) {
-      btnOut.addEventListener('click', async () => {
-        try { await apiCall('logout'); } catch {}
-        clearSession();
-        toast('Berhasil keluar dari akun.', 'ok');
-        navigate('/masuk', true);
-      });
-    }
+    document.getElementById('btn-logout')?.addEventListener('click', async () => {
+      const oldToken = state.token;
+      clearSession();
+      toast('Berhasil keluar dari akun.', 'ok');
+      navigate('/masuk', true);
+      try { await apiCall('logout', { token: oldToken }); } catch {}
+    });
   }
 
   // ==========================================================================
-  // VIEW: LOGIN & DAFTAR (TANPA PILIH ROLE, TANPA MENYEBUT ADMIN)
+  // VIEW: LOGIN & DAFTAR
   // ==========================================================================
 
   function renderAuthView() {
@@ -451,9 +433,7 @@
           <div class="auth-hero-badge">Standar Resmi KepmenPANRB No. 674 Tahun 2026</div>
           <h1>Simulasi CAT SKD CPNS 2026</h1>
           <p>Sistem latihan berbasis komputer dengan acak soal dinamis per peserta, nilai ambang batas resmi, panduan belajar cepat, dan rekam jejak skor otomatis.</p>
-          <div class="hero-illus-wrap">
-            ${renderWorkstationSVG(false)}
-          </div>
+          <div class="hero-illus-wrap">${renderWorkstationSVG(false)}</div>
           <div class="hero-stats">
             <div class="hero-stat"><strong>110</strong><span>Butir Soal SKD</span></div>
             <div class="hero-stat"><strong>100 Mnt</strong><span>Durasi Resmi</span></div>
@@ -636,7 +616,7 @@
   }
 
   // ==========================================================================
-  // VIEW: BERANDA / DASHBOARD
+  // VIEW: BERANDA & BRIEFING
   // ==========================================================================
 
   function renderDashboard() {
@@ -702,10 +682,6 @@
       </section>`;
   }
 
-  // ==========================================================================
-  // VIEW: BRIEFING SIMULASI CAT
-  // ==========================================================================
-
   function renderSimulasiBriefing() {
     return `
       <div class="grid-2" style="align-items:start;">
@@ -738,34 +714,22 @@
             <li>Waktu hitung mundur berjalan 100 menit (6.000 detik) secara otomatis.</li>
             <li>Gunakan panel navigasi 110 nomor di kanan layar untuk berpindah antar subtes dengan cepat.</li>
             <li>Tandai <strong>Ragu-Ragu</strong> (kuning) pada soal yang ingin ditinjau ulang sebelum mengirim jawaban.</li>
-            <li>Jika halaman tidak sengaja dimuat ulang saat tes berlangsung, progres jawaban dan waktu tetap tersimpan.</li>
-            <li>Skor akhir, status kelulusan ambang batas, dan pembahasan lengkap langsung tampil dan tersimpan di menu <strong>Riwayat Skor</strong>.</li>
+            <li>Jika halaman dimuat ulang saat tes berlangsung, progres jawaban dan sisa waktu tetap aman.</li>
+            <li>Skor akhir dan pembahasan lengkap langsung tersimpan di menu <strong>Riwayat Skor</strong>.</li>
           </ul>
         </section>
       </div>`;
   }
 
   // ==========================================================================
-  // VIEW: RUANG UJIAN CAT RESMI (110 SOAL)
+  // VIEW: RUANG UJIAN CAT (UPDATE DOM PARSIAL = 0 LAG)
   // ==========================================================================
 
   function renderExamRoom() {
     const ex = state.exam;
-    const q = ex.questions[ex.currentIndex];
     const totalQ = ex.questions.length;
     const answeredCount = Object.keys(ex.answers).length;
-    const unansweredCount = totalQ - answeredCount;
-    const chosen = ex.answers[String(q.no)] || '';
-    const isFlagged = Boolean(ex.flagged[String(q.no)]);
     const remSec = getRemainingSeconds();
-
-    const filteredIndices = [];
-    for (let i = 0; i < totalQ; i++) {
-      const sub = ex.questions[i].subtes;
-      if (state.navSubFilter === 'ALL' || state.navSubFilter === sub) filteredIndices.push(i);
-    }
-
-    const hasVisualOpts = q.options.some(o => Boolean(o.visual));
 
     return `
       <div class="cat-shell">
@@ -774,8 +738,8 @@
             <div class="cat-meta">
               <strong style="font-size:1rem;">CAT SKD CPNS 2026</strong>
               <span class="cat-chip">Peserta: ${esc(state.user.fullName)}</span>
-              <span class="cat-chip" style="color:#86efac;">Dijawab: ${answeredCount}/${totalQ}</span>
-              <span class="cat-chip" style="color:#fca5a5;">Belum: ${unansweredCount}</span>
+              <span class="cat-chip" style="color:#86efac;">Dijawab: <b id="exam-ans-cnt">${answeredCount}</b>/${totalQ}</span>
+              <span class="cat-chip" style="color:#fca5a5;">Belum: <b id="exam-unans-cnt">${totalQ - answeredCount}</b></span>
             </div>
             <div class="cat-meta">
               <div id="cat-timer" class="cat-timer ${remSec <= 300 ? 'urgent' : ''}">${formatClock(remSec)}</div>
@@ -785,40 +749,7 @@
         </header>
 
         <div class="cat-body">
-          <section class="question-panel">
-            <div class="question-head">
-              <div class="question-num">Soal Nomor ${q.no} dari ${totalQ}</div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <span class="badge ${q.subtes === 'TWK' ? 'badge-blue' : q.subtes === 'TIU' ? 'badge-amber' : 'badge-green'}">${esc(q.subtes)}</span>
-                <span class="badge badge-slate">${esc(q.submateri)}</span>
-              </div>
-            </div>
-
-            <div class="question-content">
-              <div class="question-text">${esc(q.text)}</div>
-              ${renderVisualStage(q.visual)}
-
-              <div class="${hasVisualOpts ? 'options-grid-visual' : 'options-list'}">
-                ${q.options.map(o => `
-                  <button type="button" class="option-item ${hasVisualOpts ? 'visual-opt' : ''} ${chosen === o.key ? 'selected' : ''}" data-opt="${esc(o.key)}">
-                    <span class="opt-letter">${esc(o.key)}</span>
-                    ${o.visual
-                      ? renderFiguralCellSVG(o.visual, 72)
-                      : `<span class="opt-text">${esc(o.text)}</span>`}
-                  </button>`).join('')}
-              </div>
-            </div>
-
-            <div class="question-footer">
-              <button id="btn-prev-q" class="btn btn-outline" ${ex.currentIndex === 0 ? 'disabled' : ''}>← Sebelumnya</button>
-              <button id="btn-flag-q" class="btn ${isFlagged ? 'btn-warning' : 'btn-outline'}">
-                ${isFlagged ? '★ Ragu-Ragu (Aktif)' : '☆ Tandai Ragu-Ragu'}
-              </button>
-              <button id="btn-next-q" class="btn btn-primary">
-                ${ex.currentIndex === totalQ - 1 ? 'Selesai & Kumpulkan' : 'Simpan & Lanjutkan →'}
-              </button>
-            </div>
-          </section>
+          <section class="question-panel" id="exam-q-panel">${renderQuestionPanelInner()}</section>
 
           <aside class="nav-panel">
             <h3>Navigasi Soal (1–${totalQ})</h3>
@@ -828,19 +759,7 @@
                   ${sf === 'ALL' ? 'Semua' : sf}
                 </button>`).join('')}
             </div>
-            <div class="num-grid">
-              ${filteredIndices.map(idx => {
-                const item = ex.questions[idx];
-                const isAns = Boolean(ex.answers[String(item.no)]);
-                const isFlg = Boolean(ex.flagged[String(item.no)]);
-                const cls = [
-                  'num-btn',
-                  isFlg ? 'flagged' : (isAns ? 'answered' : ''),
-                  idx === ex.currentIndex ? 'current' : ''
-                ].join(' ');
-                return `<button type="button" class="${cls}" data-jump="${idx}">${item.no}</button>`;
-              }).join('')}
-            </div>
+            <div class="num-grid" id="exam-num-grid">${renderNavGridInner()}</div>
             <div class="legend-row">
               <span><i class="leg-dot" style="background:#10b981;"></i>Dijawab</span>
               <span><i class="leg-dot" style="background:#f59e0b;"></i>Ragu-Ragu</span>
@@ -849,6 +768,166 @@
           </aside>
         </div>
       </div>`;
+  }
+
+  function renderQuestionPanelInner() {
+    const ex = state.exam;
+    const q = ex.questions[ex.currentIndex];
+    const totalQ = ex.questions.length;
+    const chosen = ex.answers[String(q.no)] || '';
+    const isFlagged = Boolean(ex.flagged[String(q.no)]);
+    const hasVisualOpts = q.options.some(o => Boolean(o.visual));
+
+    return `
+      <div class="question-head">
+        <div class="question-num">Soal Nomor ${q.no} dari ${totalQ}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="badge ${q.subtes === 'TWK' ? 'badge-blue' : q.subtes === 'TIU' ? 'badge-amber' : 'badge-green'}">${esc(q.subtes)}</span>
+          <span class="badge badge-slate">${esc(q.submateri)}</span>
+        </div>
+      </div>
+      <div class="question-content">
+        <div class="question-text">${esc(q.text)}</div>
+        ${renderVisualStage(q.visual)}
+        <div class="${hasVisualOpts ? 'options-grid-visual' : 'options-list'}">
+          ${q.options.map(o => `
+            <button type="button" class="option-item ${hasVisualOpts ? 'visual-opt' : ''} ${chosen === o.key ? 'selected' : ''}" data-opt="${esc(o.key)}">
+              <span class="opt-letter">${esc(o.key)}</span>
+              ${o.visual ? renderFiguralCellSVG(o.visual, 72) : `<span class="opt-text">${esc(o.text)}</span>`}
+            </button>`).join('')}
+        </div>
+      </div>
+      <div class="question-footer">
+        <button id="btn-prev-q" class="btn btn-outline" ${ex.currentIndex === 0 ? 'disabled' : ''}>← Sebelumnya</button>
+        <button id="btn-flag-q" class="btn ${isFlagged ? 'btn-warning' : 'btn-outline'}">
+          ${isFlagged ? '★ Ragu-Ragu (Aktif)' : '☆ Tandai Ragu-Ragu'}
+        </button>
+        <button id="btn-next-q" class="btn btn-primary">
+          ${ex.currentIndex === totalQ - 1 ? 'Selesai & Kumpulkan' : 'Simpan & Lanjutkan →'}
+        </button>
+      </div>`;
+  }
+
+  function renderNavGridInner() {
+    const ex = state.exam;
+    const html = [];
+    for (let i = 0; i < ex.questions.length; i++) {
+      const item = ex.questions[i];
+      if (state.navSubFilter !== 'ALL' && state.navSubFilter !== item.subtes) continue;
+      const isAns = Boolean(ex.answers[String(item.no)]);
+      const isFlg = Boolean(ex.flagged[String(item.no)]);
+      const cls = ['num-btn', isFlg ? 'flagged' : (isAns ? 'answered' : ''), i === ex.currentIndex ? 'current' : ''].join(' ');
+      html.push(`<button type="button" class="${cls}" data-jump="${i}">${item.no}</button>`);
+    }
+    return html.join('');
+  }
+
+  function refreshQuestionAndNav(prevIdx) {
+    const panel = document.getElementById('exam-q-panel');
+    if (panel) {
+      panel.innerHTML = renderQuestionPanelInner();
+      bindQuestionPanelEvents();
+    }
+    if (typeof prevIdx === 'number') {
+      document.querySelector(`[data-jump="${prevIdx}"]`)?.classList.remove('current');
+    }
+    const currBtn = document.querySelector(`[data-jump="${state.exam.currentIndex}"]`);
+    if (currBtn) {
+      currBtn.classList.add('current');
+      currBtn.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function updateSingleNavButton(idx) {
+    const ex = state.exam;
+    const item = ex.questions[idx];
+    const btn = document.querySelector(`[data-jump="${idx}"]`);
+    if (btn && item) {
+      const isAns = Boolean(ex.answers[String(item.no)]);
+      const isFlg = Boolean(ex.flagged[String(item.no)]);
+      btn.classList.toggle('flagged', isFlg);
+      btn.classList.toggle('answered', !isFlg && isAns);
+    }
+    const ansCnt = Object.keys(ex.answers).length;
+    const elA = document.getElementById('exam-ans-cnt');
+    const elU = document.getElementById('exam-unans-cnt');
+    if (elA) elA.textContent = ansCnt;
+    if (elU) elU.textContent = ex.questions.length - ansCnt;
+  }
+
+  function bindQuestionPanelEvents() {
+    const ex = state.exam;
+    if (!ex) return;
+    const q = ex.questions[ex.currentIndex];
+
+    document.querySelectorAll('#exam-q-panel [data-opt]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-opt');
+        ex.answers[String(q.no)] = key;
+        persistExam();
+        document.querySelectorAll('#exam-q-panel [data-opt]').forEach(b => {
+          b.classList.toggle('selected', b.getAttribute('data-opt') === key);
+        });
+        updateSingleNavButton(ex.currentIndex);
+      });
+    });
+
+    document.getElementById('btn-prev-q')?.addEventListener('click', () => {
+      if (ex.currentIndex > 0) {
+        const old = ex.currentIndex;
+        ex.currentIndex--;
+        persistExam();
+        refreshQuestionAndNav(old);
+      }
+    });
+
+    document.getElementById('btn-flag-q')?.addEventListener('click', (e) => {
+      const k = String(q.no);
+      const isNowFlagged = !ex.flagged[k];
+      if (isNowFlagged) ex.flagged[k] = true;
+      else delete ex.flagged[k];
+      persistExam();
+      const b = e.currentTarget;
+      b.className = 'btn ' + (isNowFlagged ? 'btn-warning' : 'btn-outline');
+      b.textContent = isNowFlagged ? '★ Ragu-Ragu (Aktif)' : '☆ Tandai Ragu-Ragu';
+      updateSingleNavButton(ex.currentIndex);
+    });
+
+    document.getElementById('btn-next-q')?.addEventListener('click', () => {
+      if (ex.currentIndex < ex.questions.length - 1) {
+        const old = ex.currentIndex;
+        ex.currentIndex++;
+        persistExam();
+        refreshQuestionAndNav(old);
+      } else {
+        openFinishConfirmModal();
+      }
+    });
+  }
+
+  function bindExamEvents() {
+    bindQuestionPanelEvents();
+
+    document.querySelectorAll('[data-subf]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.navSubFilter = btn.getAttribute('data-subf');
+        document.querySelectorAll('[data-subf]').forEach(b => b.classList.toggle('active', b === btn));
+        const grid = document.getElementById('exam-num-grid');
+        if (grid) grid.innerHTML = renderNavGridInner();
+      });
+    });
+
+    // Event delegation untuk 110 tombol navigasi (1 listener saja, sangat cepat)
+    document.getElementById('exam-num-grid')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-jump]');
+      if (!btn) return;
+      const old = state.exam.currentIndex;
+      state.exam.currentIndex = Number(btn.getAttribute('data-jump'));
+      persistExam();
+      refreshQuestionAndNav(old);
+    });
+
+    document.getElementById('btn-finish-exam')?.addEventListener('click', openFinishConfirmModal);
   }
 
   function getRemainingSeconds() {
@@ -885,63 +964,6 @@
         executeSubmitExam();
       }
     }, 1000);
-  }
-
-  function bindExamEvents() {
-    const ex = state.exam;
-    if (!ex) return;
-    const q = ex.questions[ex.currentIndex];
-
-    document.querySelectorAll('[data-opt]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        ex.answers[String(q.no)] = btn.getAttribute('data-opt');
-        persistExam();
-        render();
-      });
-    });
-
-    document.getElementById('btn-prev-q')?.addEventListener('click', () => {
-      if (ex.currentIndex > 0) {
-        ex.currentIndex--;
-        persistExam();
-        render();
-      }
-    });
-
-    document.getElementById('btn-flag-q')?.addEventListener('click', () => {
-      const k = String(q.no);
-      if (ex.flagged[k]) delete ex.flagged[k];
-      else ex.flagged[k] = true;
-      persistExam();
-      render();
-    });
-
-    document.getElementById('btn-next-q')?.addEventListener('click', () => {
-      if (ex.currentIndex < ex.questions.length - 1) {
-        ex.currentIndex++;
-        persistExam();
-        render();
-      } else {
-        openFinishConfirmModal();
-      }
-    });
-
-    document.querySelectorAll('[data-subf]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.navSubFilter = btn.getAttribute('data-subf');
-        render();
-      });
-    });
-
-    document.querySelectorAll('[data-jump]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        ex.currentIndex = Number(btn.getAttribute('data-jump'));
-        persistExam();
-        render();
-      });
-    });
-
-    document.getElementById('btn-finish-exam')?.addEventListener('click', openFinishConfirmModal);
   }
 
   function openFinishConfirmModal() {
@@ -992,7 +1014,8 @@
 
       state.activeDetail = res.result;
       state.detailReviewFilter = 'ALL';
-      state.historyLoaded = false; // paksa segarkan riwayat
+      state.historyLoaded = false;
+      sessionStorage.removeItem(STORAGE_HIST);
       toast('Ujian selesai! Skor Anda telah terekam.', 'ok');
       navigate('/hasil-ujian', true);
     } catch (err) {
@@ -1003,14 +1026,14 @@
   }
 
   // ==========================================================================
-  // VIEW: PANDUAN MATERI & TIPS TRIK 2026
+  // VIEW: PANDUAN MATERI, RIWAYAT, DETAIL, AKUN, MONITORING
   // ==========================================================================
 
   function renderPanduanMateri() {
     const M = window.CAT_MATERI_2026;
     const tab = state.guideTab;
-
     let content = '';
+
     if (tab === 'ringkasan') {
       content = `
         <div class="card-3d" style="margin-bottom:20px;">
@@ -1021,12 +1044,8 @@
               <tbody>
                 ${M.ringkasan.struktur.map(r => `
                   <tr>
-                    <td><strong>${r.subtes}</strong></td>
-                    <td>${r.jumlah}</td>
-                    <td>${r.skorBenar}</td>
-                    <td>${r.maks}</td>
-                    <td><span class="badge badge-blue">${r.pg}</span></td>
-                    <td>${r.fokus}</td>
+                    <td><strong>${r.subtes}</strong></td><td>${r.jumlah}</td><td>${r.skorBenar}</td><td>${r.maks}</td>
+                    <td><span class="badge badge-blue">${r.pg}</span></td><td>${r.fokus}</td>
                   </tr>`).join('')}
               </tbody>
             </table>
@@ -1041,23 +1060,18 @@
                 ${M.ringkasan.perubahan.map(p => `
                   <tr>
                     <td><span class="badge badge-amber">${p.subtes}</span></td>
-                    <td style="color:#64748b;">${p.lama}</td>
-                    <td><strong>${p.baru}</strong></td>
-                    <td>${p.catatan}</td>
+                    <td style="color:#64748b;">${p.lama}</td><td><strong>${p.baru}</strong></td><td>${p.catatan}</td>
                   </tr>`).join('')}
               </tbody>
             </table>
           </div>
         </div>`;
     } else if (tab === 'twk' || tab === 'tiu' || tab === 'tkp') {
-      const items = M[tab];
-      content = items.map(it => `
+      content = M[tab].map(it => `
         <article class="card-soft" style="margin-bottom:16px;">
           <h3 style="color:#1e3a8a;margin-bottom:6px;">${esc(it.judul)}</h3>
           <p style="font-size:0.93rem;color:#334155;">${esc(it.inti)}</p>
-          <ul class="materi-list">
-            ${it.poin.map(p => `<li>${esc(p)}</li>`).join('')}
-          </ul>
+          <ul class="materi-list">${it.poin.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
           <div class="trick-box"><strong>${esc(it.trik)}</strong></div>
         </article>`).join('');
     } else if (tab === 'waktu') {
@@ -1070,10 +1084,8 @@
               <tbody>
                 ${M.strategiWaktu.map(w => `
                   <tr>
-                    <td><strong>${w.tahap}</strong></td>
-                    <td><span class="badge badge-blue">${w.subtes}</span></td>
-                    <td>${w.target}</td>
-                    <td>${w.alasan}</td>
+                    <td><strong>${w.tahap}</strong></td><td><span class="badge badge-blue">${w.subtes}</span></td>
+                    <td>${w.target}</td><td>${w.alasan}</td>
                   </tr>`).join('')}
               </tbody>
             </table>
@@ -1095,10 +1107,6 @@
       </div>
       ${content}`;
   }
-
-  // ==========================================================================
-  // VIEW: RIWAYAT SKOR & DETAIL PEMBAHASAN
-  // ==========================================================================
 
   function renderHistoryView() {
     const list = state.historyList;
@@ -1122,16 +1130,7 @@
             : `<div class="table-wrap">
                 <table class="data-table">
                   <thead>
-                    <tr>
-                      <th>Tanggal</th>
-                      <th>TWK (PG 65)</th>
-                      <th>TIU (PG 80)</th>
-                      <th>TKP (PG 166)</th>
-                      <th>Total</th>
-                      <th>Status</th>
-                      <th>Durasi</th>
-                      <th>Aksi</th>
-                    </tr>
+                    <tr><th>Tanggal</th><th>TWK (PG 65)</th><th>TIU (PG 80)</th><th>TKP (PG 166)</th><th>Total</th><th>Status</th><th>Durasi</th><th>Aksi</th></tr>
                   </thead>
                   <tbody>
                     ${list.map(item => `
@@ -1208,13 +1207,7 @@
       </section>
 
       <div class="guide-tabs">
-        ${[
-          ['ALL', 'Semua (110)'],
-          ['WRONG', 'Perlu Evaluasi'],
-          ['TWK', 'TWK'],
-          ['TIU', 'TIU'],
-          ['TKP', 'TKP']
-        ].map(([k, lbl]) => `
+        ${[['ALL', 'Semua (110)'], ['WRONG', 'Perlu Evaluasi'], ['TWK', 'TWK'], ['TIU', 'TIU'], ['TKP', 'TKP']].map(([k, lbl]) => `
           <button class="guide-tab ${f === k ? 'active' : ''}" data-rfilter="${k}">${lbl}</button>`).join('')}
       </div>
 
@@ -1224,10 +1217,7 @@
           return `
             <article class="review-card ${cardCls}">
               <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-                <div>
-                  <strong>No. ${r.no}</strong>
-                  <span class="badge badge-slate" style="margin-left:6px;">${esc(r.subtes)} · ${esc(r.submateri)}</span>
-                </div>
+                <div><strong>No. ${r.no}</strong> <span class="badge badge-slate" style="margin-left:6px;">${esc(r.subtes)} · ${esc(r.submateri)}</span></div>
                 <div>
                   <span class="badge ${r.earned > 0 ? 'badge-green' : 'badge-red'}">Skor: +${r.earned}</span>
                   <span class="badge badge-blue">Jawaban Anda: ${esc(r.chosen)}</span>
@@ -1255,10 +1245,6 @@
       </div>`;
   }
 
-  // ==========================================================================
-  // VIEW: PENGATURAN AKUN (GANTI KATA SANDI)
-  // ==========================================================================
-
   function renderAccountView() {
     return `
       <div class="grid-2" style="align-items:start;">
@@ -1274,41 +1260,51 @@
         <section class="card-3d">
           <h2 style="margin-bottom:14px;">Ubah Kata Sandi</h2>
           <form id="form-change-pass">
-            <div class="form-group">
-              <label for="old-pass">Kata Sandi Lama</label>
-              <input id="old-pass" class="input-control" type="password" required minlength="6" />
-            </div>
-            <div class="form-group">
-              <label for="new-pass">Kata Sandi Baru</label>
-              <input id="new-pass" class="input-control" type="password" required minlength="6" maxlength="64" />
-            </div>
-            <div class="form-group">
-              <label for="new-pass2">Ulangi Kata Sandi Baru</label>
-              <input id="new-pass2" class="input-control" type="password" required minlength="6" maxlength="64" />
-            </div>
+            <div class="form-group"><label for="old-pass">Kata Sandi Lama</label><input id="old-pass" class="input-control" type="password" required minlength="6" /></div>
+            <div class="form-group"><label for="new-pass">Kata Sandi Baru</label><input id="new-pass" class="input-control" type="password" required minlength="6" maxlength="64" /></div>
+            <div class="form-group"><label for="new-pass2">Ulangi Kata Sandi Baru</label><input id="new-pass2" class="input-control" type="password" required minlength="6" maxlength="64" /></div>
             <button type="submit" id="btn-save-pass" class="btn btn-primary">Simpan Kata Sandi Baru</button>
           </form>
         </section>
       </div>`;
   }
 
-  // ==========================================================================
-  // VIEW: PANEL MONITORING & MANAJEMEN (HANYA UNTUK SUPER ADMIN)
-  // ==========================================================================
-
-  function renderManagerView() {
-    if (!state.user.isManager) return '';
-    const d = state.mgrData;
-    if (!d) {
-      return `<div class="card-3d" style="text-align:center;padding:42px;color:#64748b;">Memuat data monitoring...</div>`;
-    }
-
+  function renderManagerUserRows(users) {
     const q = state.mgrSearch.toLowerCase();
-    const filteredUsers = d.users.filter(u => {
+    const filtered = users.filter(u => {
       const matchTxt = u.fullName.toLowerCase().includes(q) || u.username.toLowerCase().includes(q);
       const matchStatus = state.mgrFilter === 'ALL' || u.menuStatus === state.mgrFilter;
       return matchTxt && matchStatus;
     });
+    if (filtered.length === 0) {
+      return `<tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">Tidak ada peserta yang cocok.</td></tr>`;
+    }
+    return filtered.map(u => `
+      <tr>
+        <td><strong>${esc(u.fullName)}</strong><br/><span style="font-size:0.8rem;color:#64748b;">@${esc(u.username)}</span></td>
+        <td>
+          ${u.menuStatus === 'APPROVED' ? '<span class="badge badge-green">TERBUKA</span>'
+            : u.menuStatus === 'REQUESTED' ? '<span class="badge badge-amber">MENGAJUKAN</span>'
+            : '<span class="badge badge-slate">TERKUNCI</span>'}
+        </td>
+        <td>${u.attempts}x</td>
+        <td><strong>${u.bestScore || '-'}</strong></td>
+        <td>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${u.menuStatus !== 'APPROVED'
+              ? `<button class="btn btn-success btn-sm" data-set-menu="${esc(u.userId)}" data-status="APPROVED">Buka Menu</button>`
+              : `<button class="btn btn-outline btn-sm" data-set-menu="${esc(u.userId)}" data-status="LOCKED">Kunci</button>`}
+            <button class="btn btn-warning btn-sm" data-reset-pw="${esc(u.userId)}" data-uname="${esc(u.fullName)}">Reset Password</button>
+            <button class="btn btn-primary btn-sm" data-view-uhist="${esc(u.userId)}" data-uname="${esc(u.fullName)}">Riwayat</button>
+          </div>
+        </td>
+      </tr>`).join('');
+  }
+
+  function renderManagerView() {
+    if (!state.user.isManager) return '';
+    const d = state.mgrData;
+    if (!d) return `<div class="card-3d" style="text-align:center;padding:42px;color:#64748b;">Memuat data monitoring...</div>`;
 
     return `
       <div class="section-head">
@@ -1320,22 +1316,10 @@
       </div>
 
       <section class="grid-4" style="margin-bottom:22px;">
-        <div class="stat-tile">
-          <div class="label">Total Peserta</div>
-          <div class="val">${d.summary.totalUsers}</div>
-        </div>
-        <div class="stat-tile" style="border-bottom-color:#d97706;">
-          <div class="label">Pengajuan Buka Menu</div>
-          <div class="val">${d.summary.pendingRequests}</div>
-        </div>
-        <div class="stat-tile" style="border-bottom-color:#059669;">
-          <div class="label">Menu Terbuka</div>
-          <div class="val">${d.summary.approvedUsers}</div>
-        </div>
-        <div class="stat-tile" style="border-bottom-color:#0ea5e9;">
-          <div class="label">Total Ujian Selesai</div>
-          <div class="val">${d.summary.totalExams}</div>
-        </div>
+        <div class="stat-tile"><div class="label">Total Peserta</div><div class="val">${d.summary.totalUsers}</div></div>
+        <div class="stat-tile" style="border-bottom-color:#d97706;"><div class="label">Pengajuan Buka Menu</div><div class="val">${d.summary.pendingRequests}</div></div>
+        <div class="stat-tile" style="border-bottom-color:#059669;"><div class="label">Menu Terbuka</div><div class="val">${d.summary.approvedUsers}</div></div>
+        <div class="stat-tile" style="border-bottom-color:#0ea5e9;"><div class="label">Total Ujian Selesai</div><div class="val">${d.summary.totalExams}</div></div>
       </section>
 
       <div class="guide-tabs">
@@ -1356,44 +1340,8 @@
           </div>
           <div class="table-wrap">
             <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Peserta</th>
-                  <th>Status Menu</th>
-                  <th>Tes</th>
-                  <th>Skor Terbaik</th>
-                  <th>Aksi Pengelolaan</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${filteredUsers.length === 0
-                  ? `<tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">Tidak ada peserta yang cocok.</td></tr>`
-                  : filteredUsers.map(u => `
-                    <tr>
-                      <td>
-                        <strong>${esc(u.fullName)}</strong><br/>
-                        <span style="font-size:0.8rem;color:#64748b;">@${esc(u.username)}</span>
-                      </td>
-                      <td>
-                        ${u.menuStatus === 'APPROVED'
-                          ? '<span class="badge badge-green">TERBUKA</span>'
-                          : u.menuStatus === 'REQUESTED'
-                            ? '<span class="badge badge-amber">MENGAJUKAN</span>'
-                            : '<span class="badge badge-slate">TERKUNCI</span>'}
-                      </td>
-                      <td>${u.attempts}x</td>
-                      <td><strong>${u.bestScore || '-'}</strong></td>
-                      <td>
-                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                          ${u.menuStatus !== 'APPROVED'
-                            ? `<button class="btn btn-success btn-sm" data-set-menu="${esc(u.userId)}" data-status="APPROVED">Buka Menu</button>`
-                            : `<button class="btn btn-outline btn-sm" data-set-menu="${esc(u.userId)}" data-status="LOCKED">Kunci</button>`}
-                          <button class="btn btn-warning btn-sm" data-reset-pw="${esc(u.userId)}" data-uname="${esc(u.fullName)}">Reset Password</button>
-                          <button class="btn btn-primary btn-sm" data-view-uhist="${esc(u.userId)}" data-uname="${esc(u.fullName)}">Riwayat</button>
-                        </div>
-                      </td>
-                    </tr>`).join('')}
-              </tbody>
+              <thead><tr><th>Peserta</th><th>Status Menu</th><th>Tes</th><th>Skor Terbaik</th><th>Aksi Pengelolaan</th></tr></thead>
+              <tbody id="mgr-user-tbody">${renderManagerUserRows(d.users)}</tbody>
             </table>
           </div>
         </section>
@@ -1401,9 +1349,7 @@
         <section class="card-3d">
           <div class="table-wrap">
             <table class="data-table">
-              <thead>
-                <tr><th>Waktu</th><th>Peserta</th><th>TWK</th><th>TIU</th><th>TKP</th><th>Total</th><th>Status</th><th>Aksi</th></tr>
-              </thead>
+              <thead><tr><th>Waktu</th><th>Peserta</th><th>TWK</th><th>TIU</th><th>TKP</th><th>Total</th><th>Status</th><th>Aksi</th></tr></thead>
               <tbody>
                 ${d.recentExams.length === 0
                   ? `<tr><td colspan="8" style="text-align:center;color:#64748b;padding:24px;">Belum ada hasil ujian.</td></tr>`
@@ -1411,9 +1357,7 @@
                     <tr>
                       <td>${formatDateTime(ex.createdAt)}</td>
                       <td><strong>${esc(ex.fullName)}</strong><br/><span style="font-size:0.78rem;color:#64748b;">@${esc(ex.username)}</span></td>
-                      <td>${ex.twkScore}</td>
-                      <td>${ex.tiuScore}</td>
-                      <td>${ex.tkpScore}</td>
+                      <td>${ex.twkScore}</td><td>${ex.tiuScore}</td><td>${ex.tkpScore}</td>
                       <td><strong>${ex.totalScore}</strong></td>
                       <td><span class="badge ${ex.passed ? 'badge-green' : 'badge-red'}">${ex.passed ? 'LULUS' : 'BELUM'}</span></td>
                       <td><button class="btn btn-outline btn-sm" data-mgr-detail="${esc(ex.historyId)}">Bedah Hasil</button></td>
@@ -1421,12 +1365,11 @@
               </tbody>
             </table>
           </div>
-        </section>
-      `}`;
+        </section>`}`;
   }
 
   // ==========================================================================
-  // PAGE EVENT BINDINGS
+  // PAGE EVENTS
   // ==========================================================================
 
   function bindActivePageEvents() {
@@ -1434,12 +1377,10 @@
       el.addEventListener('click', () => navigate(el.getAttribute('data-go')));
     });
 
-    // Dashboard & History lazy load
-    if ((state.route === '/beranda' || state.route === '/riwayat') && !state.historyLoaded) {
+    if ((state.route === '/beranda' || state.route === '/riwayat') && !state.historyLoaded && !state.historyFetching) {
       loadHistory();
     }
 
-    // Start Exam
     document.getElementById('btn-start-exam')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
@@ -1467,17 +1408,14 @@
       }
     });
 
-    // Guide tabs
     document.querySelectorAll('[data-gtab]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.guideTab = btn.getAttribute('data-gtab');
-        render();
-      });
+      btn.addEventListener('click', () => { state.guideTab = btn.getAttribute('data-gtab'); render(); });
     });
 
-    // History actions
     document.getElementById('btn-refresh-history')?.addEventListener('click', () => {
       state.historyLoaded = false;
+      sessionStorage.removeItem(STORAGE_HIST);
+      loadHistory();
       render();
     });
 
@@ -1485,24 +1423,16 @@
       btn.addEventListener('click', () => openHistoryDetail(btn.getAttribute('data-open-detail'), false));
     });
 
-    // Review filter
     document.querySelectorAll('[data-rfilter]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.detailReviewFilter = btn.getAttribute('data-rfilter');
-        render();
-      });
+      btn.addEventListener('click', () => { state.detailReviewFilter = btn.getAttribute('data-rfilter'); render(); });
     });
 
-    // Account change password
     document.getElementById('form-change-pass')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const oldPassword = document.getElementById('old-pass').value;
       const newPassword = document.getElementById('new-pass').value;
       const newPassword2 = document.getElementById('new-pass2').value;
-      if (newPassword !== newPassword2) {
-        toast('Konfirmasi kata sandi baru tidak cocok.', 'err');
-        return;
-      }
+      if (newPassword !== newPassword2) { toast('Konfirmasi kata sandi baru tidak cocok.', 'err'); return; }
       const btn = document.getElementById('btn-save-pass');
       btn.disabled = true;
       btn.textContent = 'Menyimpan...';
@@ -1519,60 +1449,56 @@
       }
     });
 
-    // Manager panel events
     if (state.route === '/manajemen' && state.user.isManager) {
-      if (!state.mgrData) loadManagerOverview();
+      if (!state.mgrData && !state.mgrFetching) loadManagerOverview();
 
       document.getElementById('btn-mgr-refresh')?.addEventListener('click', loadManagerOverview);
       document.querySelectorAll('[data-mtab]').forEach(b => {
-        b.addEventListener('click', () => {
-          state.mgrTab = b.getAttribute('data-mtab');
-          render();
-        });
+        b.addEventListener('click', () => { state.mgrTab = b.getAttribute('data-mtab'); render(); });
       });
 
-      const sInp = document.getElementById('mgr-search-input');
-      if (sInp) {
-        sInp.addEventListener('input', (e) => {
-          state.mgrSearch = e.target.value;
-          const pos = e.target.selectionStart;
-          render();
-          const fresh = document.getElementById('mgr-search-input');
-          if (fresh) { fresh.focus(); fresh.setSelectionRange(pos, pos); }
-        });
-      }
+      const updateMgrTable = () => {
+        const tb = document.getElementById('mgr-user-tbody');
+        if (tb && state.mgrData) tb.innerHTML = renderManagerUserRows(state.mgrData.users);
+      };
+
+      document.getElementById('mgr-search-input')?.addEventListener('input', (e) => {
+        state.mgrSearch = e.target.value;
+        updateMgrTable();
+      });
 
       document.getElementById('mgr-status-filter')?.addEventListener('change', (e) => {
         state.mgrFilter = e.target.value;
-        render();
+        updateMgrTable();
       });
 
-      document.querySelectorAll('[data-set-menu]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          const targetUserId = btn.getAttribute('data-set-menu');
-          const status = btn.getAttribute('data-status');
-          btn.disabled = true;
+      // Delegasi klik aksi tabel peserta agar tetap aktif setelah filter/cari
+      document.getElementById('mgr-user-tbody')?.addEventListener('click', async (e) => {
+        const menuBtn = e.target.closest('[data-set-menu]');
+        if (menuBtn) {
+          menuBtn.disabled = true;
           try {
-            const res = await apiCall('adminSetMenuStatus', { targetUserId, status });
+            const res = await apiCall('adminSetMenuStatus', {
+              targetUserId: menuBtn.getAttribute('data-set-menu'),
+              status: menuBtn.getAttribute('data-status')
+            });
             if (!res.ok) throw new Error(res.error);
             toast(res.message, 'ok');
             await loadManagerOverview();
           } catch (err) {
             toast(err.message, 'err');
-            btn.disabled = false;
+            menuBtn.disabled = false;
           }
-        });
-      });
+          return;
+        }
 
-      document.querySelectorAll('[data-reset-pw]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const targetUserId = btn.getAttribute('data-reset-pw');
-          const uname = btn.getAttribute('data-uname');
+        const resetBtn = e.target.closest('[data-reset-pw]');
+        if (resetBtn) {
+          const targetUserId = resetBtn.getAttribute('data-reset-pw');
+          const uname = resetBtn.getAttribute('data-uname');
           showModal(`
             <h3 style="margin-bottom:10px;">Reset Kata Sandi Peserta</h3>
-            <p style="color:#475569;margin-bottom:18px;">
-              Reset kata sandi <strong>${esc(uname)}</strong> menjadi <strong>123456</strong>? Sesi login aktif peserta tersebut juga akan otomatis dicabut.
-            </p>
+            <p style="color:#475569;margin-bottom:18px;">Reset kata sandi <strong>${esc(uname)}</strong> menjadi <strong>123456</strong>? Sesi login aktif peserta tersebut akan otomatis dicabut.</p>
             <div style="display:flex;gap:10px;justify-content:flex-end;">
               <button id="m-cancel" class="btn btn-outline">Batal</button>
               <button id="m-ok-reset" class="btn btn-warning">Ya, Reset ke 123456</button>
@@ -1591,14 +1517,13 @@
               ev.currentTarget.disabled = false;
             }
           });
-        });
-      });
+          return;
+        }
 
-      document.querySelectorAll('[data-view-uhist]').forEach(btn => {
-        btn.addEventListener('click', () => openManagerUserHistory(
-          btn.getAttribute('data-view-uhist'),
-          btn.getAttribute('data-uname')
-        ));
+        const histBtn = e.target.closest('[data-view-uhist]');
+        if (histBtn) {
+          openManagerUserHistory(histBtn.getAttribute('data-view-uhist'), histBtn.getAttribute('data-uname'));
+        }
       });
 
       document.querySelectorAll('[data-mgr-detail]').forEach(btn => {
@@ -1624,19 +1549,24 @@
   }
 
   // ==========================================================================
-  // DATA LOADERS & MODAL HELPERS
+  // DATA LOADERS & MODAL
   // ==========================================================================
 
   async function loadHistory() {
+    if (state.historyFetching) return;
+    state.historyFetching = true;
     try {
       const res = await apiCall('getHistory');
       if (res.ok) {
         state.historyList = res.history || [];
         state.historyLoaded = true;
-        render();
+        sessionStorage.setItem(STORAGE_HIST, JSON.stringify(state.historyList));
+        if (state.route === '/beranda' || state.route === '/riwayat') render();
       }
     } catch (err) {
       toast('Gagal memuat riwayat: ' + err.message, 'err');
+    } finally {
+      state.historyFetching = false;
     }
   }
 
@@ -1656,13 +1586,17 @@
   }
 
   async function loadManagerOverview() {
+    if (state.mgrFetching) return;
+    state.mgrFetching = true;
     try {
       const res = await apiCall('adminGetOverview');
       if (!res.ok) throw new Error(res.error || 'Gagal memuat monitoring.');
       state.mgrData = res;
-      render();
+      if (state.route === '/manajemen') render();
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      state.mgrFetching = false;
     }
   }
 
@@ -1686,9 +1620,7 @@
                   ${list.map(x => `
                     <tr>
                       <td>${formatDateTime(x.createdAt)}</td>
-                      <td>${x.twkScore}</td>
-                      <td>${x.tiuScore}</td>
-                      <td>${x.tkpScore}</td>
+                      <td>${x.twkScore}</td><td>${x.tiuScore}</td><td>${x.tkpScore}</td>
                       <td><strong>${x.totalScore}</strong></td>
                       <td><span class="badge ${x.passed ? 'badge-green' : 'badge-red'}">${x.passed ? 'LULUS' : 'BELUM'}</span></td>
                       <td><button class="btn btn-primary btn-sm" data-modal-detail="${esc(x.historyId)}">Detail</button></td>
@@ -1718,38 +1650,34 @@
   }
 
   // ==========================================================================
-  // BOOTSTRAP & PERSISTENT SESSION VALIDATION ON REFRESH
+  // INSTANT BOOTSTRAP (TAMPIL INSTAN, VERIFIKASI SESI DI BACKGROUND)
   // ==========================================================================
 
-  async function boot() {
-    // Tangkap redirect 404 dari GitHub Pages jika ada
-    const savedPath = sessionStorage.getItem('spa_redirect_path');
-    if (savedPath) {
-      sessionStorage.removeItem('spa_redirect_path');
-      try { window.history.replaceState({}, '', savedPath); } catch {}
-    }
+  function boot() {
+    const initialRoute = getRouteFromHash();
 
-    const initialPath = window.location.pathname || '/beranda';
+    if (state.token && state.user) {
+      // Langsung tampilkan aplikasi tanpa menunggu cold-start server
+      navigate(state.exam ? '/ruang-ujian' : initialRoute, true);
 
-    if (state.token) {
-      try {
-        const res = await apiCall('validateSession');
-        if (res.ok && res.user) {
+      // Validasi diam-diam di latar belakang
+      apiCall('validateSession').then(res => {
+        if (res && res.ok && res.user) {
+          const changed = JSON.stringify(res.user) !== JSON.stringify(state.user);
           saveSession(state.token, res.user);
-          navigate(state.exam ? '/ruang-ujian' : initialPath, true);
-          return;
+          if (changed) {
+            navigate(state.exam ? '/ruang-ujian' : (hasAccess() ? '/beranda' : '/akses-menu'), true);
+          }
+        } else if (res && res.ok === false) {
+          clearSession();
+          toast('Sesi berakhir. Silakan masuk kembali.', 'err');
+          navigate('/masuk', true);
         }
-      } catch {
-        // Jika offline sesaat namun cache user masih ada, tetap pertahankan sesi
-        if (state.user) {
-          navigate(state.exam ? '/ruang-ujian' : initialPath, true);
-          return;
-        }
-      }
-      clearSession();
+      }).catch(() => {});
+      return;
     }
 
-    navigate(initialPath === '/daftar' ? '/daftar' : '/masuk', true);
+    navigate(initialRoute === '/daftar' ? '/daftar' : '/masuk', true);
   }
 
   boot();
