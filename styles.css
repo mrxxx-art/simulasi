@@ -872,3 +872,54 @@ svg {
 .num-grid {
   contain: content;
 }
+
+/* ================= ADMIN LIVE NOTIFICATION PANEL ================= */
+.notif-panel {
+  background: var(--surface);
+  border-radius: 20px;
+  padding: 22px;
+  border: 1.5px solid #bfdbfe;
+  box-shadow: var(--shadow-3d);
+  margin-bottom: 24px;
+}
+
+.live-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #10b981;
+  display: inline-block;
+  margin-right: 7px;
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+  animation: livePulse 1.6s infinite;
+}
+
+@keyframes livePulse {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+  70% { box-shadow: 0 0 0 9px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+
+.notif-feed {
+  display: grid;
+  gap: 10px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.notif-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 15px;
+  border-radius: 13px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid var(--primary);
+}
+.notif-row.is-ongoing { border-left-color: #0ea5e9; background: #f0f9ff; }
+.notif-row.is-passed { border-left-color: #059669; background: #ecfdf5; }
+.notif-row.is-failed { border-left-color: #dc2626; background: #fef2f2; }
