@@ -22,6 +22,11 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+html, body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   background: radial-gradient(circle at 12% 10%, #dbeafe 0%, #eef2f9 45%, #e2e8f0 100%);
@@ -977,5 +982,169 @@ body.exam-locked-mode .cat-shell {
   body.exam-locked-mode .cat-shell,
   body.exam-locked-mode #app {
     display: none !important;
+  }
+}
+
+/* ==========================================================================
+   PERBAIKAN RESPONSIF HP (ANTI TERPOTONG / OVERFLOW HORIZONTAL)
+   ========================================================================== */
+
+.auth-wrapper > *,
+.dash-hero > *,
+.cat-body > *,
+.grid-2 > *,
+.grid-3 > *,
+.grid-4 > *,
+.card-3d,
+.card-soft,
+.notif-panel,
+.question-panel,
+.nav-panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.question-text,
+.opt-text,
+.explanation-box {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+@media (max-width: 640px) {
+  .topbar-inner {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .brand {
+    font-size: 0.95rem;
+  }
+
+  .nav-links {
+    width: 100%;
+    order: 3;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .nav-btn {
+    flex-shrink: 0;
+    padding: 7px 11px;
+    font-size: 0.8rem;
+  }
+
+  .user-pill {
+    margin-left: auto;
+    gap: 8px;
+  }
+
+  .user-name {
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.8rem;
+  }
+
+  .page-container {
+    padding: 16px 12px 48px;
+  }
+
+  .auth-wrapper {
+    padding: 14px 12px;
+    gap: 16px;
+  }
+
+  .auth-hero,
+  .auth-card,
+  .dash-hero,
+  .card-3d,
+  .card-soft,
+  .notif-panel {
+    padding: 18px 14px;
+    border-radius: 16px;
+  }
+
+  .auth-hero h1 { font-size: 1.45rem; }
+  .dash-hero h1 { font-size: 1.35rem; }
+  .section-head h2 { font-size: 1.15rem; }
+
+  .cat-header {
+    padding: 10px 12px;
+  }
+
+  .cat-header-inner {
+    gap: 8px;
+  }
+
+  .cat-meta {
+    gap: 6px;
+  }
+
+  .cat-chip {
+    padding: 4px 8px;
+    font-size: 0.74rem;
+  }
+
+  .cat-timer {
+    padding: 5px 10px;
+    font-size: 0.96rem;
+  }
+
+  .cat-body {
+    padding: 0 10px 32px;
+    margin: 12px auto;
+    gap: 14px;
+  }
+
+  .question-head,
+  .question-content,
+  .question-footer {
+    padding: 14px;
+  }
+
+  .question-text {
+    font-size: 0.96rem;
+  }
+
+  .option-item {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .question-footer .btn {
+    flex: 1 1 100%;
+  }
+
+  .nav-subfilter {
+    grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)) !important;
+  }
+
+  .matrix-grid {
+    grid-template-columns: repeat(3, 64px);
+    gap: 6px;
+  }
+
+  .fig-cell {
+    width: 64px;
+    height: 64px;
+  }
+
+  .modal-box {
+    padding: 18px 14px;
+    max-height: 90vh;
+  }
+
+  .toast-container {
+    right: 10px;
+    left: 10px;
+    bottom: 12px;
+  }
+
+  .toast {
+    max-width: 100%;
   }
 }
