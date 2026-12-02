@@ -40,6 +40,8 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     simConfig: Object.assign({}, DEFAULT_SIM, safeJsonParse(localStorage.getItem(STORAGE_SIM), {})),
     pppkConfig: Object.assign({}, DEFAULT_PPPK, safeJsonParse(localStorage.getItem(STORAGE_PPPK), {})),
     pppkMeta: { tahun: '2026', total: 0, counts: { TEKNIS: 0, MANAJERIAL: 0, SOSIOKULTURAL: 0, WAWANCARA: 0 }, jabatanCounts: {} },
+    pppkMetaLoaded: false,
+    pppkMetaFetching: false,
     activeModule: 'CPNS',
     selectedPppkJabatan: 'ALL',
     historyModFilter: 'ALL',
@@ -112,6 +114,7 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     }
     if (pppkMeta && typeof pppkMeta === 'object') {
       state.pppkMeta = pppkMeta;
+      state.pppkMetaLoaded = true;
     }
     return changed;
   }
@@ -1024,7 +1027,11 @@ function renderAdminDashboardNotif() {
               </table>
             </div>
             <button id="btn-start-exam" class="btn btn-warning btn-block" ${estTotal === 0 ? 'disabled' : ''}>
-              ${estTotal === 0 ? 'Bank Soal PPPK Tahun ' + pppk.tahun + ' Belum Tersedia' : 'Mulai Ujian CAT PPPK ' + pppk.tahun + ' Sekarang'}
+              ${state.pppkMetaFetching && estTotal === 0
+                ? 'Memuat data Bank Soal PPPK...'
+                : (estTotal === 0
+                    ? 'Bank Soal PPPK Tahun ' + pppk.tahun + ' Belum Tersedia'
+                    : 'Mulai Ujian CAT PPPK ' + pppk.tahun + ' Sekarang')}
             </button>
           </section>
 
@@ -2213,7 +2220,19 @@ function renderManagerUserRows(users) {
     if (state.route === '/beranda' && state.user.isApprover && !state.user.isManager) {
       if (!state.approverData && !state.approverFetching) loadApproverQueue();
     }
-
+if (state.route === '/simulasi' && !state.pppkMetaFetching && (!state.pppkMetaLoaded || (state.pppkMeta && state.pppkMeta.total === 0))) {
+      state.pppkMetaFetching = true;
+      apiCall('getPublicConfig').then(res => {
+        if (res && res.ok) {
+          applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta);
+          state.pppkMetaLoaded = true;
+          if (state.route === '/simulasi') render();
+        }
+      }).catch(() => {}).finally(() => {
+        state.pppkMetaFetching = false;
+        if (state.route === '/simulasi') render();
+      });
+    }
 document.querySelectorAll('[data-simmod]').forEach(b => {
       b.addEventListener('click', () => { state.activeModule = b.getAttribute('data-simmod'); render(); });
     });
