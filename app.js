@@ -1011,8 +1011,8 @@ function renderAdminDashboardNotif() {
             <div class="form-group">
               <label for="sel-pppk-jabatan">Pilih Jabatan (Kompetensi Teknis)</label>
               <select id="sel-pppk-jabatan" class="input-control">
-                <option value="ALL" ${state.selectedPppkJabatan === 'ALL' ? 'selected' : ''}>Semua Jabatan / Umum (${pm.counts.TEKNIS || 0} soal tersedia)</option>
-                ${jabList.map(j => `<option value="${esc(j)}" ${state.selectedPppkJabatan === j ? 'selected' : ''}>${esc(j)} (${pm.jabatanCounts[j]} soal)</option>`).join('')}
+                <option value="ALL" ${state.selectedPppkJabatan === 'ALL' ? 'selected' : ''}>Semua Jabatan / Umum</option>
+                ${jabList.map(j => `<option value="${esc(j)}" ${state.selectedPppkJabatan === j ? 'selected' : ''}>${esc(j)}</option>`).join('')}
               </select>
             </div>
 
