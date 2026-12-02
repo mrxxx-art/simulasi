@@ -60,6 +60,7 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     detailReviewFilter: 'ALL',
     exam: safeJsonParse(localStorage.getItem(STORAGE_EXAM), null),
     examTimerId: null,
+    examSubmitting: false,
     navSubFilter: 'ALL',
     mgrData: safeJsonParse(sessionStorage.getItem(STORAGE_MGR), null),
     mgrLastFetchMs: 0,
@@ -193,6 +194,8 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
 
   function clearSession() {
     stopExamTimer();
+    deactivateExamLockdown(true);
+    state.examSubmitting = false;
     stopAdminNotifPolling();
     state.token = '';
     state.user = null;
@@ -457,10 +460,12 @@ function renderWorkstationSVG(compact = false, neutral = false) {
       app.innerHTML = renderExamRoom();
       bindExamEvents();
       startExamTimer();
+      activateExamLockdown();
       return;
     }
 
     stopExamTimer();
+    deactivateExamLockdown(true);
 
     if (!hasAccess()) {
       app.innerHTML = renderTopbar(true) + `<main class="page-container">${renderLockedView()}</main>`;
@@ -1113,6 +1118,9 @@ function renderExamRoom() {
               <span class="cat-chip">Peserta: ${esc(state.user.fullName)}</span>
               <span class="cat-chip" style="color:#86efac;">Dijawab: <b id="exam-ans-cnt">${answeredCount}</b>/${totalQ}</span>
               <span class="cat-chip" style="color:#fca5a5;">Belum: <b id="exam-unans-cnt">${totalQ - answeredCount}</b></span>
+              <span class="cat-chip" style="color:${(ex.violations || 0) > 0 ? '#fca5a5' : '#93c5fd'};">
+                Fokus: <b id="exam-viol-cnt">${(ex.violations || 0) > 0 ? `Peringatan ${ex.violations}/${ex.maxViolations || 3}` : 'Aman'}</b>
+              </span>
             </div>
             <div class="cat-meta">
               <div id="cat-timer" class="cat-timer ${remSec <= 300 ? 'urgent' : ''}">${formatClock(remSec)}</div>
@@ -1370,9 +1378,213 @@ function renderExamRoom() {
     });
   }
 
-  async function executeSubmitExam() {
+const EXAM_MAX_VIOLATIONS = 3;
+  let examLockActive = false;
+  let examLockGraceUntil = 0;
+  let lastViolationMs = 0;
+  let lastShortcutToastMs = 0;
+
+  function supportsFullscreen() {
+    const el = document.documentElement;
+    return Boolean(el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen);
+  }
+
+  function isInFullscreen() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+  }
+
+  function requestExamFullscreen() {
+    const el = document.documentElement;
+    try {
+      const fn = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (fn) {
+        const res = fn.call(el);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+    } catch {}
+  }
+
+  function exitExamFullscreen() {
+    try {
+      if (!isInFullscreen()) return;
+      const fn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+      if (fn) {
+        const res = fn.call(document);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+    } catch {}
+  }
+
+  function removeLockOverlay() {
+    document.getElementById('exam-lock-overlay')?.remove();
+  }
+
+  function showExamLockOverlay(title, desc, isViolation = true) {
+    removeLockOverlay();
     if (!state.exam) return;
+    const v = state.exam.violations || 0;
+    const maxV = state.exam.maxViolations || EXAM_MAX_VIOLATIONS;
+
+    const div = document.createElement('div');
+    div.id = 'exam-lock-overlay';
+    div.className = 'exam-lock-overlay';
+    div.innerHTML = `
+      <div class="exam-lock-card">
+        <span class="badge ${isViolation ? 'badge-red' : 'badge-amber'}" style="margin-bottom:10px;">
+          ${isViolation ? `PERINGATAN PELANGGARAN ${v} / ${maxV}` : 'MODE FOKUS UJIAN WAJIB'}
+        </span>
+        <h2>${esc(title)}</h2>
+        <p>${esc(desc)}</p>
+        ${isViolation ? `<p style="color:#dc2626;font-weight:700;font-size:0.88rem;">Jika mencapai ${maxV} kali pelanggaran, ujian otomatis dihentikan dan jawaban langsung dikumpulkan.</p>` : ''}
+        <button type="button" id="btn-resume-lockdown" class="btn btn-primary btn-block" style="margin-top:14px;">
+          Kembali Fokus & Aktifkan Layar Penuh
+        </button>
+      </div>`;
+    document.body.appendChild(div);
+
+    document.getElementById('btn-resume-lockdown')?.addEventListener('click', () => {
+      examLockGraceUntil = Date.now() + 1500;
+      requestExamFullscreen();
+      removeLockOverlay();
+    });
+  }
+
+  function recordExamViolation(reason) {
+    if (!examLockActive || !state.exam || state.examSubmitting) return;
+    const now = Date.now();
+    if (now < examLockGraceUntil) return;
+    // Debounce 2 detik agar 1 tindakan (misal Alt+Tab) tidak terhitung ganda
+    if (now - lastViolationMs < 2000) return;
+    lastViolationMs = now;
+
+    const maxV = state.exam.maxViolations || EXAM_MAX_VIOLATIONS;
+    state.exam.violations = (state.exam.violations || 0) + 1;
+    persistExam();
+
+    const elCnt = document.getElementById('exam-viol-cnt');
+    if (elCnt) {
+      elCnt.textContent = `Peringatan ${state.exam.violations}/${maxV}`;
+      if (elCnt.parentElement) elCnt.parentElement.style.color = '#fca5a5';
+    }
+
+    if (state.exam.violations >= maxV) {
+      removeLockOverlay();
+      toast(`Pelanggaran fokus ke-${maxV} (${reason}). Ujian dihentikan dan dikumpulkan otomatis.`, 'err');
+      executeSubmitExam(true);
+      return;
+    }
+
+    showExamLockOverlay(
+      'Fokus Ujian Terganggu!',
+      `Sistem mendeteksi: ${reason}. Selama ujian berlangsung, Anda dilarang membuka tab lain, aplikasi lain, atau keluar dari mode Layar Penuh.`,
+      true
+    );
+  }
+
+  function onExamVisibilityChange() {
+    if (document.hidden) recordExamViolation('Berpindah tab atau meminimalkan jendela browser');
+  }
+
+  function onExamWindowBlur() {
+    setTimeout(() => {
+      if (examLockActive && !document.hasFocus()) {
+        recordExamViolation('Keluar dari jendela ujian / membuka aplikasi lain');
+      }
+    }, 150);
+  }
+
+  function onExamFullscreenChange() {
+    if (examLockActive && supportsFullscreen() && !isInFullscreen()) {
+      recordExamViolation('Keluar dari mode Layar Penuh (Fullscreen)');
+    }
+  }
+
+  function onExamBlockEvent(e) {
+    if (!examLockActive) return;
+    e.preventDefault();
+  }
+
+  function onExamKeydown(e) {
+    if (!examLockActive) return;
+    const k = String(e.key || '').toLowerCase();
+    const ctrl = e.ctrlKey || e.metaKey;
+
+    const isDevtools = (k === 'f12') || (ctrl && e.shiftKey && ['i', 'j', 'c', 'k'].includes(k));
+    const isBlockedCtrl = ctrl && ['c', 'v', 'x', 'a', 's', 'p', 'u', 'f', 'h', 'r', 't', 'n', 'w'].includes(k);
+    const isBlockedNav = (k === 'f5') || (k === 'printscreen') || (e.altKey && (k === 'arrowleft' || k === 'arrowright' || k === 'tab'));
+
+    if (isDevtools || isBlockedCtrl || isBlockedNav) {
+      e.preventDefault();
+      e.stopPropagation();
+      const now = Date.now();
+      if (now - lastShortcutToastMs > 2500) {
+        lastShortcutToastMs = now;
+        toast('Pintasan keyboard dan penyalinan dinonaktifkan selama simulasi ujian.', 'err');
+      }
+    }
+  }
+
+  function onExamBeforeUnload(e) {
+    if (!examLockActive || state.examSubmitting) return;
+    e.preventDefault();
+    e.returnValue = '';
+  }
+
+  function activateExamLockdown() {
+    document.body.classList.add('exam-locked-mode');
+    examLockGraceUntil = Date.now() + 2000;
+
+    if (!examLockActive) {
+      examLockActive = true;
+      document.addEventListener('visibilitychange', onExamVisibilityChange);
+      window.addEventListener('blur', onExamWindowBlur);
+      document.addEventListener('fullscreenchange', onExamFullscreenChange);
+      document.addEventListener('webkitfullscreenchange', onExamFullscreenChange);
+      document.addEventListener('contextmenu', onExamBlockEvent);
+      document.addEventListener('copy', onExamBlockEvent);
+      document.addEventListener('cut', onExamBlockEvent);
+      document.addEventListener('paste', onExamBlockEvent);
+      document.addEventListener('dragstart', onExamBlockEvent);
+      document.addEventListener('selectstart', onExamBlockEvent);
+      document.addEventListener('keydown', onExamKeydown, true);
+      window.addEventListener('beforeunload', onExamBeforeUnload);
+    }
+
+    // Jika halaman dimuat ulang dan belum fullscreen, kunci layar sampai klik masuk Fullscreen
+    if (supportsFullscreen() && !isInFullscreen()) {
+      showExamLockOverlay(
+        'Aktifkan Mode Layar Penuh',
+        'Untuk menjaga kejujuran dan fokus pengerjaan, tekan tombol di bawah agar layar ujian terkunci penuh sebelum melanjutkan.',
+        false
+      );
+    }
+  }
+
+  function deactivateExamLockdown(shouldExitFs = false) {
+    examLockActive = false;
+    document.body.classList.remove('exam-locked-mode');
+    removeLockOverlay();
+    document.removeEventListener('visibilitychange', onExamVisibilityChange);
+    window.removeEventListener('blur', onExamWindowBlur);
+    document.removeEventListener('fullscreenchange', onExamFullscreenChange);
+    document.removeEventListener('webkitfullscreenchange', onExamFullscreenChange);
+    document.removeEventListener('contextmenu', onExamBlockEvent);
+    document.removeEventListener('copy', onExamBlockEvent);
+    document.removeEventListener('cut', onExamBlockEvent);
+    document.removeEventListener('paste', onExamBlockEvent);
+    document.removeEventListener('dragstart', onExamBlockEvent);
+    document.removeEventListener('selectstart', onExamBlockEvent);
+    document.removeEventListener('keydown', onExamKeydown, true);
+    window.removeEventListener('beforeunload', onExamBeforeUnload);
+    if (shouldExitFs) exitExamFullscreen();
+  }
+
+  async function executeSubmitExam(isAutoViolation = false) {
+    if (!state.exam || state.examSubmitting) return;
+    state.examSubmitting = true;
     stopExamTimer();
+    deactivateExamLockdown(false);
+
     const ex = state.exam;
     const usedSec = Math.max(1, Math.min(ex.durationSec, Math.floor((Date.now() - ex.clientStartedMs) / 1000)));
 
@@ -1385,19 +1597,28 @@ function renderExamRoom() {
       if (!res.ok) throw new Error(res.error || 'Gagal mengumpulkan ujian.');
 
       state.exam = null;
+      state.examSubmitting = false;
       persistExam();
       closeModal();
+      exitExamFullscreen();
 
       state.activeDetail = res.result;
       state.detailReviewFilter = 'ALL';
       state.historyLoaded = false;
       sessionStorage.removeItem(STORAGE_HIST);
-      toast('Ujian selesai! Skor Anda telah terekam.', 'ok');
+      toast(
+        isAutoViolation
+          ? 'Ujian dihentikan otomatis karena batas pelanggaran fokus tercapai. Nilai Anda telah direkam.'
+          : 'Ujian selesai! Skor Anda telah terekam.',
+        isAutoViolation ? 'err' : 'ok'
+      );
       navigate('/hasil-ujian', true);
     } catch (err) {
+      state.examSubmitting = false;
       closeModal();
       toast(err.message, 'err');
       startExamTimer();
+      activateExamLockdown();
     }
   }
 
@@ -2251,13 +2472,17 @@ document.querySelectorAll('[data-simmod]').forEach(b => {
       render();
     });
 
-    document.getElementById('btn-start-exam')?.addEventListener('click', async (e) => {
+document.getElementById('btn-start-exam')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       const mod = syncActiveModule();
       btn.disabled = true;
       btn.textContent = mod === 'PPPK'
         ? `Menyiapkan soal PPPK ${getPppk().tahun}...`
         : `Menyiapkan 110 soal acak CPNS ${getSim().tahun}...`;
+
+      // Aktifkan layar penuh langsung pada klik pengguna
+      requestExamFullscreen();
+
       try {
         const res = await apiCall('startExam', { module: mod, jabatan: state.selectedPppkJabatan });
         if (!res.ok) throw new Error(res.error || 'Gagal memulai simulasi.');
@@ -2272,12 +2497,15 @@ document.querySelectorAll('[data-simmod]').forEach(b => {
           questions: res.questions,
           answers: {},
           flagged: {},
-          currentIndex: 0
+          currentIndex: 0,
+          violations: 0,
+          maxViolations: EXAM_MAX_VIOLATIONS
         };
         state.navSubFilter = 'ALL';
         persistExam();
         navigate('/ruang-ujian', true);
       } catch (err) {
+        exitExamFullscreen();
         toast(err.message, 'err');
         btn.disabled = false;
         render();
