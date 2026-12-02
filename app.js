@@ -5,11 +5,25 @@
   const STORAGE_TOKEN = 'cat2026_session_token';
   const STORAGE_USER = 'cat2026_user_cache';
   const STORAGE_EXAM = 'cat2026_active_exam_v1';
-  const STORAGE_HIST = 'cat2026_history_cache';
+ const STORAGE_HIST = 'cat2026_history_cache';
+  const STORAGE_SIM = 'cat2026_sim_config_v1';
+
+  const DEFAULT_SIM = {
+    tahun: 2026,
+    regulasi: 'KepmenPANRB No. 674 Tahun 2026',
+    durasiMenit: 100,
+    pgTwk: 65,
+    pgTiu: 80,
+    pgTkp: 166,
+    pgTotal: 311,
+    bankMode: 'CAMPURAN',
+    updatedAt: ''
+  };
 
   const state = {
     token: localStorage.getItem(STORAGE_TOKEN) || '',
     user: safeJsonParse(localStorage.getItem(STORAGE_USER), null),
+    simConfig: Object.assign({}, DEFAULT_SIM, safeJsonParse(localStorage.getItem(STORAGE_SIM), {})),
     route: '/masuk',
     authMode: 'login',
     guideTab: 'ringkasan',
@@ -25,8 +39,29 @@
     mgrFetching: false,
     mgrSearch: '',
     mgrFilter: 'ALL',
-    mgrTab: 'peserta'
+    mgrTab: 'peserta',
+    // Notifikasi Live Khusus Admin
+    adminNotif: null,
+    adminNotifTab: 'ALL',
+    adminNotifFetching: false,
+    adminPollId: null,
+    adminLoginAlerted: false,
+    knownOngoingIds: new Set(),
+    knownFinishedIds: new Set()
   };
+
+  function getSim() {
+    return Object.assign({}, DEFAULT_SIM, state.simConfig || {});
+  }
+
+  function applySimConfig(cfg) {
+    if (!cfg || typeof cfg !== 'object') return false;
+    const merged = Object.assign({}, DEFAULT_SIM, cfg);
+    const changed = JSON.stringify(merged) !== JSON.stringify(state.simConfig);
+    state.simConfig = merged;
+    localStorage.setItem(STORAGE_SIM, JSON.stringify(merged));
+    return changed;
+  }
 
   function safeJsonParse(str, fallback) {
     try { return str ? JSON.parse(str) : fallback; } catch { return fallback; }
@@ -102,12 +137,17 @@
 
   function clearSession() {
     stopExamTimer();
+    stopAdminNotifPolling();
     state.token = '';
     state.user = null;
     state.exam = null;
     state.historyList = [];
     state.historyLoaded = false;
     state.mgrData = null;
+    state.adminNotif = null;
+    state.adminLoginAlerted = false;
+    state.knownOngoingIds = new Set();
+    state.knownFinishedIds = new Set();
     localStorage.removeItem(STORAGE_TOKEN);
     localStorage.removeItem(STORAGE_USER);
     localStorage.removeItem(STORAGE_EXAM);
@@ -122,19 +162,23 @@
   // HASH ROUTER (AMAN DI GITHUB PAGES & CLOUDFLARE PAGES)
   // ==========================================================================
 
-  const ROUTE_TITLES = {
-    '/masuk': 'Masuk Akun | CAT SKD CPNS 2026',
-    '/daftar': 'Daftar Peserta | CAT SKD CPNS 2026',
-    '/akses-menu': 'Aktivasi Akses Menu | CAT SKD CPNS 2026',
-    '/beranda': 'Beranda | CAT SKD CPNS 2026',
-    '/simulasi': 'Simulasi Ujian CAT | CAT SKD CPNS 2026',
-    '/ruang-ujian': 'Sedang Ujian CAT (110 Soal) | CAT SKD CPNS 2026',
-    '/panduan-materi': 'Panduan Materi & Trik 2026 | CAT SKD CPNS 2026',
-    '/riwayat': 'Riwayat & Skor Ujian | CAT SKD CPNS 2026',
-    '/hasil-ujian': 'Hasil & Pembahasan Ujian | CAT SKD CPNS 2026',
-    '/akun': 'Pengaturan Akun | CAT SKD CPNS 2026',
-    '/manajemen': 'Panel Manajemen & Monitoring | CAT SKD CPNS 2026'
-  };
+  function getRouteTitle(path) {
+    const yr = getSim().tahun;
+    const map = {
+      '/masuk': `Masuk Akun | CAT SKD CPNS ${yr}`,
+      '/daftar': `Daftar Peserta | CAT SKD CPNS ${yr}`,
+      '/akses-menu': `Aktivasi Akses Menu | CAT SKD CPNS ${yr}`,
+      '/beranda': `Beranda | CAT SKD CPNS ${yr}`,
+      '/simulasi': `Simulasi Ujian CAT | CAT SKD CPNS ${yr}`,
+      '/ruang-ujian': `Sedang Ujian CAT (110 Soal) | CAT SKD CPNS ${yr}`,
+      '/panduan-materi': `Panduan Materi & Trik ${yr} | CAT SKD CPNS ${yr}`,
+      '/riwayat': `Riwayat & Skor Ujian | CAT SKD CPNS ${yr}`,
+      '/hasil-ujian': `Hasil & Pembahasan Ujian | CAT SKD CPNS ${yr}`,
+      '/akun': `Pengaturan Akun | CAT SKD CPNS ${yr}`,
+      '/manajemen': `Panel Manajemen & Monitoring | CAT SKD CPNS ${yr}`
+    };
+    return map[path] || `CAT SKD CPNS ${yr}`;
+  }
 
   function getRouteFromHash() {
     const h = window.location.hash.replace(/^#/, '').trim();
@@ -158,7 +202,7 @@
     }
 
     state.route = target;
-    const baseTitle = ROUTE_TITLES[target] || 'CAT SKD CPNS 2026';
+    const baseTitle = getRouteTitle(target);
     document.title = baseTitle;
 
     const desiredHash = '#' + target;
@@ -231,13 +275,13 @@
           <rect x="0" y="0" width="96" height="58" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
           <circle cx="22" cy="29" r="12" fill="#10b981"/>
           <path d="M17 29l3.5 3.5 7-7" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-          <text x="41" y="25" fill="#94a3b8" font-size="9" font-weight="700">CAT 2026</text>
+          <text x="41" y="25" fill="#94a3b8" font-size="9" font-weight="700">CAT ${getSim().tahun}</text>
           <text x="41" y="40" fill="#ffffff" font-size="13" font-weight="800">110 SOAL</text>
         </g>
         <g transform="translate(20, 44)">
           <rect x="0" y="0" width="74" height="44" rx="10" fill="#2563eb" stroke="#93c5fd" stroke-width="1.5"/>
           <text x="37" y="19" text-anchor="middle" fill="#dbeafe" font-size="8.5" font-weight="700">DURASI</text>
-          <text x="37" y="35" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="800">100 MNT</text>
+          <text x="37" y="35" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="800">${getSim().durasiMenit} MNT</text>
         </g>
       </svg>`;
   }
@@ -391,7 +435,7 @@
         <div class="topbar-inner">
           <div class="brand" id="brand-home">
             <img src="./favicon.svg" alt="Logo CAT 2026" />
-            <span>CAT SKD CPNS 2026</span>
+            <span>CAT SKD CPNS ${getSim().tahun}</span>
           </div>
           <nav class="nav-links">
             ${navItems.map(item => `
@@ -426,18 +470,19 @@
   // ==========================================================================
 
   function renderAuthView() {
+    const sim = getSim();
     const isRegister = state.route === '/daftar' || state.authMode === 'register';
     return `
       <div class="auth-wrapper">
         <section class="auth-hero">
-          <div class="auth-hero-badge">Standar Resmi KepmenPANRB No. 674 Tahun 2026</div>
-          <h1>Simulasi CAT SKD CPNS 2026</h1>
+          <div class="auth-hero-badge">Standar Resmi ${esc(sim.regulasi)}</div>
+          <h1>Simulasi CAT SKD CPNS ${sim.tahun}</h1>
           <p>Sistem latihan berbasis komputer dengan acak soal dinamis per peserta, nilai ambang batas resmi, panduan belajar cepat, dan rekam jejak skor otomatis.</p>
           <div class="hero-illus-wrap">${renderWorkstationSVG(false)}</div>
           <div class="hero-stats">
             <div class="hero-stat"><strong>110</strong><span>Butir Soal SKD</span></div>
-            <div class="hero-stat"><strong>100 Mnt</strong><span>Durasi Resmi</span></div>
-            <div class="hero-stat"><strong>311</strong><span>Passing Grade</span></div>
+            <div class="hero-stat"><strong>${sim.durasiMenit} Mnt</strong><span>Durasi Resmi</span></div>
+            <div class="hero-stat"><strong>${sim.pgTotal}</strong><span>Passing Grade</span></div>
           </div>
         </section>
 
@@ -506,9 +551,13 @@
       try {
         const res = await apiCall('login', { username, password });
         if (!res.ok) throw new Error(res.error || 'Gagal masuk.');
-        saveSession(res.token, res.user);
-        toast('Berhasil masuk.', 'ok');
-        navigate(hasAccess() ? '/beranda' : '/akses-menu', true);
+        if (res.simConfig) applySimConfig(res.simConfig);
+   saveSession(res.token, res.user);
+   toast('Berhasil masuk.', 'ok');
+   navigate(hasAccess() ? '/beranda' : '/akses-menu', true);
+   if (res.user && res.user.isManager) {
+     startAdminNotifPolling(true);
+   }
       } catch (err) {
         toast(err.message, 'err');
         btn.disabled = false;
@@ -619,7 +668,136 @@
   // VIEW: BERANDA & BRIEFING
   // ==========================================================================
 
+  function renderAdminDashboardNotif() {
+    if (!state.user || !state.user.isManager) return '';
+    const n = state.adminNotif;
+    const sim = getSim();
+
+    if (!n) {
+      return `
+        <section class="notif-panel">
+          <div class="section-head" style="margin-bottom:8px;">
+            <h3><span class="live-dot"></span>Notifikasi Aktivitas Ujian Peserta (Live)</h3>
+            <span class="badge badge-blue">Memuat notifikasi...</span>
+          </div>
+        </section>`;
+    }
+
+    const c = n.counts || { ongoing: 0, totalFinished: 0, passed: 0, failed: 0, pendingRequests: 0 };
+    const tab = state.adminNotifTab;
+
+    let feedHtml = '';
+    if (tab === 'ONGOING') {
+      feedHtml = n.ongoingExams.length === 0
+        ? `<p style="color:#64748b;font-size:0.9rem;padding:10px 0;">Saat ini belum ada peserta yang sedang mengerjakan ujian.</p>`
+        : n.ongoingExams.map(ex => `
+            <div class="notif-row is-ongoing">
+              <div>
+                <span class="badge badge-blue">SEDANG UJIAN</span>
+                <strong style="margin-left:6px;">${esc(ex.fullName)}</strong>
+                <span style="font-size:0.82rem;color:#475569;">(@${esc(ex.username)})</span>
+                <div style="font-size:0.8rem;color:#64748b;margin-top:3px;">
+                  Mulai: ${formatDateTime(ex.startedAt)} · Berjalan ${ex.elapsedMin} mnt · Sisa ±${ex.remainingMin} mnt
+                </div>
+              </div>
+              <span class="badge badge-blue"><span class="live-dot" style="width:8px;height:8px;"></span>Aktif</span>
+            </div>`).join('');
+    } else {
+      const rows = [];
+      if (tab === 'ALL') {
+        n.ongoingExams.forEach(ex => {
+          rows.push(`
+            <div class="notif-row is-ongoing">
+              <div>
+                <span class="badge badge-blue">SEDANG UJIAN</span>
+                <strong style="margin-left:6px;">${esc(ex.fullName)}</strong>
+                <span style="font-size:0.82rem;color:#475569;">(@${esc(ex.username)})</span>
+                <div style="font-size:0.8rem;color:#64748b;margin-top:3px;">
+                  Mulai ${formatDateTime(ex.startedAt)} · Sisa waktu ±${ex.remainingMin} menit
+                </div>
+              </div>
+              <span class="badge badge-blue">Berlangsung</span>
+            </div>`);
+        });
+      }
+
+      const finList = n.recentFinished.filter(f => {
+        if (tab === 'PASSED') return f.passed;
+        if (tab === 'FAILED') return !f.passed;
+        return true;
+      }).slice(0, 15);
+
+      finList.forEach(f => {
+        rows.push(`
+          <div class="notif-row ${f.passed ? 'is-passed' : 'is-failed'}">
+            <div>
+              <span class="badge ${f.passed ? 'badge-green' : 'badge-red'}">${f.passed ? 'SELESAI · LULUS PG' : 'SELESAI · TIDAK LULUS'}</span>
+              <strong style="margin-left:6px;">${esc(f.fullName)}</strong>
+              <span style="font-size:0.82rem;color:#475569;">(@${esc(f.username)})</span>
+              <div style="font-size:0.8rem;color:#475569;margin-top:3px;">
+                Skor Total: <strong>${f.totalScore}</strong> (TWK ${f.twkScore} · TIU ${f.tiuScore} · TKP ${f.tkpScore}) · ${formatDateTime(f.createdAt)}
+              </div>
+            </div>
+            <button class="btn btn-outline btn-sm" data-dash-detail="${esc(f.historyId)}">Bedah Hasil</button>
+          </div>`);
+      });
+
+      feedHtml = rows.length
+        ? rows.join('')
+        : `<p style="color:#64748b;font-size:0.9rem;padding:10px 0;">Belum ada aktivitas ujian pada kategori ini.</p>`;
+    }
+
+    return `
+      <section class="notif-panel">
+        <div class="section-head" style="margin-bottom:14px;">
+          <div>
+            <h3><span class="live-dot"></span>Notifikasi Ujian Peserta (Live · Simulasi ${sim.tahun})</h3>
+            <p style="font-size:0.82rem;color:#64748b;margin-top:2px;">
+              Pembaruan otomatis setiap 30 detik · Passing Grade Aktif: TWK ${sim.pgTwk} · TIU ${sim.pgTiu} · TKP ${sim.pgTkp} · Total ${sim.pgTotal}
+            </p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="btn-dash-refresh-notif" class="btn btn-outline btn-sm">Segarkan Notif</button>
+            <button id="btn-dash-go-simsetting" class="btn btn-primary btn-sm">Update Data Simulasi</button>
+          </div>
+        </div>
+
+        <div class="grid-4" style="margin-bottom:16px;">
+          <div class="stat-tile" style="border-bottom-color:#0ea5e9;padding:14px 16px;">
+            <div class="label">Sedang Ujian</div>
+            <div class="val" style="font-size:1.5rem;color:#0284c7;">${c.ongoing}</div>
+            <div class="sub">Peserta aktif mengerjakan</div>
+          </div>
+          <div class="stat-tile" style="border-bottom-color:#059669;padding:14px 16px;">
+            <div class="label">Selesai · Lulus PG</div>
+            <div class="val" style="font-size:1.5rem;color:#059669;">${c.passed}</div>
+            <div class="sub">Memenuhi seluruh ambang batas</div>
+          </div>
+          <div class="stat-tile" style="border-bottom-color:#dc2626;padding:14px 16px;">
+            <div class="label">Selesai · Tidak Lulus</div>
+            <div class="val" style="font-size:1.5rem;color:#dc2626;">${c.failed}</div>
+            <div class="sub">Belum memenuhi ambang batas</div>
+          </div>
+          <div class="stat-tile" style="border-bottom-color:#d97706;padding:14px 16px;">
+            <div class="label">Total Selesai / Ajuan</div>
+            <div class="val" style="font-size:1.5rem;">${c.totalFinished} <span style="font-size:0.85rem;color:#d97706;">(${c.pendingRequests} ajuan)</span></div>
+            <div class="sub">Total ujian terekam di server</div>
+          </div>
+        </div>
+
+        <div class="guide-tabs" style="margin-bottom:12px;">
+          <button class="guide-tab ${tab === 'ALL' ? 'active' : ''}" data-ntab="ALL">Semua (${c.ongoing + n.recentFinished.length})</button>
+          <button class="guide-tab ${tab === 'ONGOING' ? 'active' : ''}" data-ntab="ONGOING">Sedang Ujian (${c.ongoing})</button>
+          <button class="guide-tab ${tab === 'PASSED' ? 'active' : ''}" data-ntab="PASSED">Lulus PG (${c.passed})</button>
+          <button class="guide-tab ${tab === 'FAILED' ? 'active' : ''}" data-ntab="FAILED">Tidak Lulus (${c.failed})</button>
+        </div>
+
+        <div class="notif-feed">${feedHtml}</div>
+      </section>`;
+  }
+
   function renderDashboard() {
+    const sim = getSim();
     const h = state.historyList;
     const attempts = h.length;
     const best = attempts ? Math.max(...h.map(x => x.totalScore)) : 0;
@@ -630,15 +808,17 @@
       <section class="dash-hero">
         <div>
           <h1>Selamat Datang, ${esc(state.user.fullName)}</h1>
-          <p>Latihan simulasi CAT SKD berbasis kisi-kisi terbaru KepmenPANRB Nomor 674 Tahun 2026. Setiap sesi menghasilkan paket 110 soal acak unik yang dinilai langsung oleh server.</p>
+          <p>Latihan simulasi CAT SKD Tahun <strong>${sim.tahun}</strong> (${esc(sim.regulasi)}). Setiap sesi menghasilkan paket 110 soal acak berbeda yang dinilai langsung oleh server.</p>
           <div class="dash-actions">
             <button class="btn btn-success" data-go="/simulasi">Mulai Simulasi CAT</button>
-            <button class="btn btn-outline" data-go="/panduan-materi">Buka Panduan & Trik 2026</button>
-            ${state.user.isManager ? `<button class="btn btn-warning" data-go="/manajemen">Buka Panel Monitoring</button>` : ''}
+            <button class="btn btn-outline" data-go="/panduan-materi">Buka Panduan & Trik ${sim.tahun}</button>
+            ${state.user.isManager ? `<button class="btn btn-warning" data-go="/manajemen">Panel Monitoring</button>` : ''}
           </div>
         </div>
         <div>${renderWorkstationSVG(true)}</div>
       </section>
+
+      ${state.user.isManager ? renderAdminDashboardNotif() : ''}
 
       <section class="grid-4" style="margin-bottom:24px;">
         <div class="stat-tile">
@@ -649,12 +829,12 @@
         <div class="stat-tile" style="border-bottom-color:#059669;">
           <div class="label">Skor Tertinggi</div>
           <div class="val">${best} <span style="font-size:0.95rem;color:#64748b;">/ 550</span></div>
-          <div class="sub">Passing Grade Umum: 311</div>
+          <div class="sub">Passing Grade Total: ${sim.pgTotal}</div>
         </div>
         <div class="stat-tile" style="border-bottom-color:#0ea5e9;">
           <div class="label">Lulus Ambang Batas</div>
           <div class="val">${passedCount}</div>
-          <div class="sub">TWK ≥65 · TIU ≥80 · TKP ≥166</div>
+          <div class="sub">TWK ≥${sim.pgTwk} · TIU ≥${sim.pgTiu} · TKP ≥${sim.pgTkp}</div>
         </div>
         <div class="stat-tile" style="border-bottom-color:#d97706;">
           <div class="label">Skor Terakhir</div>
@@ -667,29 +847,30 @@
         <div class="card-soft">
           <span class="badge badge-blue">TWK · 30 Soal</span>
           <h3 style="margin:10px 0 6px;">Wawasan Kebangsaan</h3>
-          <p style="font-size:0.9rem;color:#475569;">Empat Konsensus Kebangsaan, Nasionalisme, Integritas, Bela Negara, dan Bahasa Indonesia evaluatif. Ambang batas: <strong>65</strong>.</p>
+          <p style="font-size:0.9rem;color:#475569;">Empat Konsensus Kebangsaan, Nasionalisme, Integritas, Bela Negara, dan Bahasa Indonesia evaluatif. Ambang batas: <strong>${sim.pgTwk}</strong>.</p>
         </div>
         <div class="card-soft">
           <span class="badge badge-amber">TIU · 35 Soal</span>
           <h3 style="margin:10px 0 6px;">Intelegensia Umum</h3>
-          <p style="font-size:0.9rem;color:#475569;">Penalaran Induktif, Silogisme, Analitis, Deret, Perbandingan 2–3 Data, Soal Cerita, Analogi, Serial, dan Penalaran Matriks 3×3. Ambang batas: <strong>80</strong>.</p>
+          <p style="font-size:0.9rem;color:#475569;">Penalaran Induktif, Silogisme, Analitis, Deret, Perbandingan 2–3 Data, Soal Cerita, Analogi, Serial, dan Penalaran Matriks 3×3. Ambang batas: <strong>${sim.pgTiu}</strong>.</p>
         </div>
         <div class="card-soft">
           <span class="badge badge-green">TKP · 45 Soal</span>
           <h3 style="margin:10px 0 6px;">Karakteristik Pribadi</h3>
-          <p style="font-size:0.9rem;color:#475569;">Pelayanan Publik, Jejaring Kerja, Sosial Budaya, Adaptasi Perkembangan TIK, Profesionalisme, dan Anti Radikalisme. Ambang batas: <strong>166</strong>.</p>
+          <p style="font-size:0.9rem;color:#475569;">Pelayanan Publik, Jejaring Kerja, Sosial Budaya, Adaptasi Perkembangan TIK, Profesionalisme, dan Anti Radikalisme. Ambang batas: <strong>${sim.pgTkp}</strong>.</p>
         </div>
       </section>`;
   }
 
   function renderSimulasiBriefing() {
+    const sim = getSim();
     return `
       <div class="grid-2" style="align-items:start;">
         <section class="card-3d">
-          <span class="badge badge-blue">CAT BKN · Kisi-Kisi 2026</span>
-          <h2 style="margin:12px 0 8px;">Persiapan Simulasi SKD 2026</h2>
+          <span class="badge badge-blue">CAT BKN · Tahun ${sim.tahun}</span>
+          <h2 style="margin:12px 0 8px;">Persiapan Simulasi SKD ${sim.tahun}</h2>
           <p style="color:#475569;font-size:0.94rem;margin-bottom:18px;">
-            Setiap kali memulai ujian, sistem secara otomatis membangkitkan kombinasi 110 soal acak beserta urutan opsi unik sesuai standar KepmenPANRB Nomor 674 Tahun 2026.
+            Acuan aktif: <strong>${esc(sim.regulasi)}</strong>. Setiap kali memulai ujian, sistem secara otomatis menyusun 110 soal acak berbeda agar tiap peserta dan tiap ulangan mendapat paket soal segar.
           </p>
           <div class="table-wrap" style="margin-bottom:20px;">
             <table class="data-table">
@@ -697,25 +878,25 @@
                 <tr><th>Subtes</th><th>Soal</th><th>Penilaian</th><th>Passing Grade</th></tr>
               </thead>
               <tbody>
-                <tr><td><strong>TWK</strong></td><td>30</td><td>Benar +5, Salah 0</td><td>65 / 150</td></tr>
-                <tr><td><strong>TIU</strong></td><td>35</td><td>Benar +5, Salah 0</td><td>80 / 175</td></tr>
-                <tr><td><strong>TKP</strong></td><td>45</td><td>Skala 1–5, Kosong 0</td><td>166 / 225</td></tr>
-                <tr><td><strong>Total</strong></td><td><strong>110</strong></td><td><strong>Waktu 100 Menit</strong></td><td><strong>311 / 550</strong></td></tr>
+                <tr><td><strong>TWK</strong></td><td>30</td><td>Benar +5, Salah 0</td><td>${sim.pgTwk} / 150</td></tr>
+                <tr><td><strong>TIU</strong></td><td>35</td><td>Benar +5, Salah 0</td><td>${sim.pgTiu} / 175</td></tr>
+                <tr><td><strong>TKP</strong></td><td>45</td><td>Skala 1–5, Kosong 0</td><td>${sim.pgTkp} / 225</td></tr>
+                <tr><td><strong>Total</strong></td><td><strong>110</strong></td><td><strong>Waktu ${sim.durasiMenit} Menit</strong></td><td><strong>${sim.pgTotal} / 550</strong></td></tr>
               </tbody>
             </table>
           </div>
-          <button id="btn-start-exam" class="btn btn-primary btn-block">Mulai Ujian CAT Sekarang</button>
+          <button id="btn-start-exam" class="btn btn-primary btn-block">Mulai Ujian CAT ${sim.tahun} Sekarang</button>
         </section>
 
         <section class="card-soft">
           <div style="margin-bottom:16px;">${renderWorkstationSVG(true)}</div>
           <h3 style="margin-bottom:10px;">Tata Tertib Simulasi</h3>
           <ul class="materi-list">
-            <li>Waktu hitung mundur berjalan 100 menit (6.000 detik) secara otomatis.</li>
+            <li>Waktu hitung mundur berjalan <strong>${sim.durasiMenit} menit</strong> secara otomatis.</li>
+            <li>Kelulusan mensyaratkan nilai minimal di setiap subtes (TWK ≥ ${sim.pgTwk}, TIU ≥ ${sim.pgTiu}, TKP ≥ ${sim.pgTkp}) serta skor keseluruhan minimal <strong>${sim.pgTotal}</strong>.</li>
             <li>Gunakan panel navigasi 110 nomor di kanan layar untuk berpindah antar subtes dengan cepat.</li>
-            <li>Tandai <strong>Ragu-Ragu</strong> (kuning) pada soal yang ingin ditinjau ulang sebelum mengirim jawaban.</li>
             <li>Jika halaman dimuat ulang saat tes berlangsung, progres jawaban dan sisa waktu tetap aman.</li>
-            <li>Skor akhir dan pembahasan lengkap langsung tersimpan di menu <strong>Riwayat Skor</strong>.</li>
+            <li>Skor akhir dan pembahasan lengkap otomatis tersimpan di menu <strong>Riwayat Skor</strong>.</li>
           </ul>
         </section>
       </div>`;
@@ -736,7 +917,7 @@
         <header class="cat-header">
           <div class="cat-header-inner">
             <div class="cat-meta">
-              <strong style="font-size:1rem;">CAT SKD CPNS 2026</strong>
+              <strong style="font-size:1rem;">CAT SKD CPNS ${getSim().tahun}</strong>
               <span class="cat-chip">Peserta: ${esc(state.user.fullName)}</span>
               <span class="cat-chip" style="color:#86efac;">Dijawab: <b id="exam-ans-cnt">${answeredCount}</b>/${totalQ}</span>
               <span class="cat-chip" style="color:#fca5a5;">Belum: <b id="exam-unans-cnt">${totalQ - answeredCount}</b></span>
@@ -1109,6 +1290,7 @@
   }
 
   function renderHistoryView() {
+    const sim = getSim();
     const list = state.historyList;
     return `
       <div class="section-head">
@@ -1130,15 +1312,15 @@
             : `<div class="table-wrap">
                 <table class="data-table">
                   <thead>
-                    <tr><th>Tanggal</th><th>TWK (PG 65)</th><th>TIU (PG 80)</th><th>TKP (PG 166)</th><th>Total</th><th>Status</th><th>Durasi</th><th>Aksi</th></tr>
+                    <tr><th>Tanggal</th><th>TWK (PG ${sim.pgTwk})</th><th>TIU (PG ${sim.pgTiu})</th><th>TKP (PG ${sim.pgTkp})</th><th>Total</th><th>Status</th><th>Durasi</th><th>Aksi</th></tr>
                   </thead>
                   <tbody>
                     ${list.map(item => `
                       <tr>
                         <td>${formatDateTime(item.createdAt)}</td>
-                        <td><span class="badge ${item.twkScore >= 65 ? 'badge-green' : 'badge-red'}">${item.twkScore}</span></td>
-                        <td><span class="badge ${item.tiuScore >= 80 ? 'badge-green' : 'badge-red'}">${item.tiuScore}</span></td>
-                        <td><span class="badge ${item.tkpScore >= 166 ? 'badge-green' : 'badge-red'}">${item.tkpScore}</span></td>
+                        <td><span class="badge ${item.twkScore >= sim.pgTwk ? 'badge-green' : 'badge-red'}">${item.twkScore}</span></td>
+                        <td><span class="badge ${item.tiuScore >= sim.pgTiu ? 'badge-green' : 'badge-red'}">${item.tiuScore}</span></td>
+                        <td><span class="badge ${item.tkpScore >= sim.pgTkp ? 'badge-green' : 'badge-red'}">${item.tkpScore}</span></td>
                         <td><strong>${item.totalScore}</strong> / 550</td>
                         <td><span class="badge ${item.passed ? 'badge-green' : 'badge-red'}">${item.passed ? 'LULUS PG' : 'BELUM LULUS'}</span></td>
                         <td>${formatDurationLabel(item.durationSec)}</td>
@@ -1160,7 +1342,8 @@
         </div>`;
     }
 
-    const pg = d.passingGrade || { TWK: 65, TIU: 80, TKP: 166 };
+    const sim = getSim();
+    const pg = d.passingGrade || { TWK: sim.pgTwk, TIU: sim.pgTiu, TKP: sim.pgTkp, TOTAL: sim.pgTotal };
     const f = state.detailReviewFilter;
     const filtered = (d.review || []).filter(r => {
       if (f === 'ALL') return true;
@@ -1202,7 +1385,10 @@
         <div class="stat-tile" style="border-bottom-color:${d.passed ? '#059669' : '#dc2626'};">
           <div class="label">Total Skor</div>
           <div class="val">${d.totalScore} <span style="font-size:0.9rem;color:#64748b;">/ 550</span></div>
-          <div class="sub"><span class="badge ${d.passed ? 'badge-green' : 'badge-red'}">${d.passed ? 'MEMENUHI AMBANG BATAS' : 'BELUM MEMENUHI PG'}</span></div>
+          <div class="sub">
+         Ambang batas total: ${pg.TOTAL || sim.pgTotal} ·
+         <span class="badge ${d.passed ? 'badge-green' : 'badge-red'}">${d.passed ? 'MEMENUHI PG' : 'BELUM MEMENUHI PG'}</span>
+       </div>
         </div>
       </section>
 
@@ -1307,13 +1493,19 @@
     const d = state.mgrData;
     if (!d) return `<div class="card-3d" style="text-align:center;padding:42px;color:#64748b;">Memuat data monitoring...</div>`;
 
+    const sim = d.simConfig || getSim();
+    const bankByYear = d.bankByYear || {};
+    const yearsList = Object.keys(bankByYear).sort((a, b) => Number(b) - Number(a));
+    const liveCount = (d.notifications && d.notifications.counts) ? d.notifications.counts.ongoing : 0;
+
     return `
       <div class="section-head">
         <div>
           <h2>Panel Monitoring & Pengelolaan Peserta</h2>
           <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;">
-            <span class="badge badge-blue">Bank Soal Import: ${(d.summary.importedBankCount || 0).toLocaleString('id-ID')} Soal</span>
-            <span class="badge badge-green">Mesin Variasi Acak: ${(d.summary.proceduralVariations || 50000).toLocaleString('id-ID')}+ Kombinasi</span>
+            <span class="badge badge-blue">Simulasi Aktif: Tahun ${sim.tahun}</span>
+            <span class="badge badge-green">Bank Tahun ${sim.tahun}: ${(d.summary.activeYearBankCount || 0).toLocaleString('id-ID')} Soal</span>
+            <span class="badge badge-amber">Sedang Ujian: ${liveCount} Peserta</span>
           </div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
@@ -1322,6 +1514,7 @@
           <button id="btn-open-import" class="btn btn-success btn-sm">Import Excel / Soal</button>
         </div>
       </div>
+
       <section class="grid-4" style="margin-bottom:22px;">
         <div class="stat-tile"><div class="label">Total Peserta</div><div class="val">${d.summary.totalUsers}</div></div>
         <div class="stat-tile" style="border-bottom-color:#d97706;"><div class="label">Pengajuan Buka Menu</div><div class="val">${d.summary.pendingRequests}</div></div>
@@ -1332,6 +1525,7 @@
       <div class="guide-tabs">
         <button class="guide-tab ${state.mgrTab === 'peserta' ? 'active' : ''}" data-mtab="peserta">Kelola Peserta (${d.users.length})</button>
         <button class="guide-tab ${state.mgrTab === 'ujian' ? 'active' : ''}" data-mtab="ujian">Hasil Ujian Terbaru (${d.recentExams.length})</button>
+        <button class="guide-tab ${state.mgrTab === 'simulasi' ? 'active' : ''}" data-mtab="simulasi">Pengaturan Simulasi (${sim.tahun})</button>
       </div>
 
       ${state.mgrTab === 'peserta' ? `
@@ -1352,7 +1546,7 @@
             </table>
           </div>
         </section>
-      ` : `
+      ` : state.mgrTab === 'ujian' ? `
         <section class="card-3d">
           <div class="table-wrap">
             <table class="data-table">
@@ -1366,15 +1560,104 @@
                       <td><strong>${esc(ex.fullName)}</strong><br/><span style="font-size:0.78rem;color:#64748b;">@${esc(ex.username)}</span></td>
                       <td>${ex.twkScore}</td><td>${ex.tiuScore}</td><td>${ex.tkpScore}</td>
                       <td><strong>${ex.totalScore}</strong></td>
-                      <td><span class="badge ${ex.passed ? 'badge-green' : 'badge-red'}">${ex.passed ? 'LULUS' : 'BELUM'}</span></td>
+                      <td><span class="badge ${ex.passed ? 'badge-green' : 'badge-red'}">${ex.passed ? 'LULUS' : 'TIDAK LULUS'}</span></td>
                       <td><button class="btn btn-outline btn-sm" data-mgr-detail="${esc(ex.historyId)}">Bedah Hasil</button></td>
                     </tr>`).join('')}
               </tbody>
             </table>
           </div>
-        </section>`}`;
-  }
+        </section>
+      ` : `
+        <div class="grid-2" style="align-items:start;">
+          <section class="card-3d">
+            <h3 style="margin-bottom:6px;">Update Data Simulasi Global</h3>
+            <p style="font-size:0.86rem;color:#475569;margin-bottom:16px;">
+              Perubahan di sini otomatis memperbarui tahun ujian, sumber bank soal tahun terpilih, durasi, serta passing grade tiap subtes & keseluruhan untuk <strong>seluruh peserta</strong>.
+            </p>
+            <form id="form-sim-settings">
+              <div class="grid-2" style="gap:12px;">
+                <div class="form-group">
+                  <label for="sim-tahun">Tahun Simulasi Aktif</label>
+                  <input id="sim-tahun" class="input-control" type="number" min="2020" max="2050" value="${sim.tahun}" required />
+                </div>
+                <div class="form-group">
+                  <label for="sim-durasi">Durasi Ujian (Menit)</label>
+                  <input id="sim-durasi" class="input-control" type="number" min="10" max="240" value="${sim.durasiMenit}" required />
+                </div>
+              </div>
 
+              <div class="form-group">
+                <label for="sim-regulasi">Dasar Regulasi / Keterangan Simulasi</label>
+                <input id="sim-regulasi" class="input-control" type="text" value="${esc(sim.regulasi)}" required />
+              </div>
+
+              <div class="grid-2" style="gap:12px;">
+                <div class="form-group">
+                  <label for="sim-pg-twk">Passing Grade TWK (Maks 150)</label>
+                  <input id="sim-pg-twk" class="input-control" type="number" min="0" max="150" value="${sim.pgTwk}" required />
+                </div>
+                <div class="form-group">
+                  <label for="sim-pg-tiu">Passing Grade TIU (Maks 175)</label>
+                  <input id="sim-pg-tiu" class="input-control" type="number" min="0" max="175" value="${sim.pgTiu}" required />
+                </div>
+                <div class="form-group">
+                  <label for="sim-pg-tkp">Passing Grade TKP (Maks 225)</label>
+                  <input id="sim-pg-tkp" class="input-control" type="number" min="0" max="225" value="${sim.pgTkp}" required />
+                </div>
+                <div class="form-group">
+                  <label for="sim-pg-total">Passing Grade Keseluruhan (Maks 550)</label>
+                  <input id="sim-pg-total" class="input-control" type="number" min="0" max="550" value="${sim.pgTotal}" required />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="sim-bank-mode">Mode Pengambilan Bank Soal Tahun ${sim.tahun}</label>
+                <select id="sim-bank-mode" class="input-control">
+                  <option value="CAMPURAN" ${sim.bankMode === 'CAMPURAN' ? 'selected' : ''}>Campuran (Prioritas Bank Import Tahun Aktif + Mesin Soal Bawaan)</option>
+                  <option value="KHUSUS_IMPORT" ${sim.bankMode === 'KHUSUS_IMPORT' ? 'selected' : ''}>Khusus Bank Soal Import Tahun Aktif (Lengkapi otomatis hanya jika kurang)</option>
+                </select>
+              </div>
+
+              <button type="submit" id="btn-save-sim" class="btn btn-primary btn-block">Simpan & Terapkan ke Seluruh Peserta</button>
+            </form>
+          </section>
+
+          <section class="card-3d">
+            <div class="section-head" style="margin-bottom:12px;">
+              <h3>Bank Soal per Tahun</h3>
+              <button id="btn-import-active-yr" class="btn btn-success btn-sm">Import Soal Tahun ${sim.tahun}</button>
+            </div>
+            <p style="font-size:0.86rem;color:#475569;margin-bottom:14px;">
+              Saat peserta memulai simulasi, sistem otomatis mengambil bank soal milik <strong>Tahun ${sim.tahun}</strong>. Anda dapat mengimport bank soal untuk tahun baru kapan saja.
+            </p>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Tahun</th><th>TWK</th><th>TIU</th><th>TKP</th><th>Total</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  ${yearsList.length === 0
+                    ? `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px;">Belum ada bank soal import. Sistem tetap berjalan dengan 50.000+ variasi soal bawaan.</td></tr>`
+                    : yearsList.map(yr => {
+                        const row = bankByYear[yr];
+                        const isActive = Number(yr) === Number(sim.tahun);
+                        return `
+                          <tr>
+                            <td><strong>${esc(yr)}</strong> ${isActive ? '<span class="badge badge-green">Aktif</span>' : ''}</td>
+                            <td>${row.TWK}</td><td>${row.TIU}</td><td>${row.TKP}</td>
+                            <td><strong>${row.total}</strong></td>
+                            <td>
+                              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                                <button class="btn btn-outline btn-sm" data-import-yr="${esc(yr)}">+ Import</button>
+                                <button class="btn btn-danger btn-sm" data-clear-yr="${esc(yr)}">Hapus</button>
+                              </div>
+                            </td>
+                          </tr>`;
+                      }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>`}`;
+  }
   // ==========================================================================
   // PAGE EVENTS
   // ==========================================================================
@@ -1387,14 +1670,33 @@
     if ((state.route === '/beranda' || state.route === '/riwayat') && !state.historyLoaded && !state.historyFetching) {
       loadHistory();
     }
+    if (state.route === '/beranda' && state.user.isManager) {
+      if (!state.adminNotif && !state.adminNotifFetching) fetchAdminNotifications(false);
+
+      document.getElementById('btn-dash-refresh-notif')?.addEventListener('click', () => fetchAdminNotifications(false));
+      document.getElementById('btn-dash-go-simsetting')?.addEventListener('click', () => {
+        state.mgrTab = 'simulasi';
+        navigate('/manajemen');
+      });
+      document.querySelectorAll('[data-ntab]').forEach(b => {
+        b.addEventListener('click', () => {
+          state.adminNotifTab = b.getAttribute('data-ntab');
+          render();
+        });
+      });
+      document.querySelectorAll('[data-dash-detail]').forEach(b => {
+        b.addEventListener('click', () => openHistoryDetail(b.getAttribute('data-dash-detail'), true));
+      });
+    }
 
     document.getElementById('btn-start-exam')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
-      btn.textContent = 'Menyiapkan 110 soal acak 2026...';
-      try {
-        const res = await apiCall('startExam');
-        if (!res.ok) throw new Error(res.error || 'Gagal memulai simulasi.');
+   btn.textContent = `Menyiapkan 110 soal acak ${getSim().tahun}...`;
+   try {
+     const res = await apiCall('startExam');
+     if (!res.ok) throw new Error(res.error || 'Gagal memulai simulasi.');
+     if (res.simConfig) applySimConfig(res.simConfig);
         state.exam = {
           examId: res.examId,
           durationSec: res.durationSec,
@@ -1538,6 +1840,60 @@
       });
       document.getElementById('btn-dl-template')?.addEventListener('click', downloadCsvTemplate);
       document.getElementById('btn-open-import')?.addEventListener('click', openImportSoalModal);
+      document.getElementById('btn-import-active-yr')?.addEventListener('click', () => {
+        openImportSoalModal(getSim().tahun);
+      });
+
+      document.querySelectorAll('[data-import-yr]').forEach(b => {
+        b.addEventListener('click', () => openImportSoalModal(b.getAttribute('data-import-yr')));
+      });
+
+      document.querySelectorAll('[data-clear-yr]').forEach(b => {
+        b.addEventListener('click', async () => {
+          const yr = b.getAttribute('data-clear-yr');
+          if (!confirm(`Hapus seluruh bank soal import untuk Tahun ${yr}?`)) return;
+          b.disabled = true;
+          try {
+            const res = await apiCall('adminClearBankSoal', { targetYear: yr });
+            if (!res.ok) throw new Error(res.error);
+            toast(res.message, 'ok');
+            await loadManagerOverview();
+          } catch (err) {
+            toast(err.message, 'err');
+            b.disabled = false;
+          }
+        });
+      });
+
+      document.getElementById('form-sim-settings')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('btn-save-sim');
+        const payload = {
+          tahun: Number(document.getElementById('sim-tahun').value),
+          durasiMenit: Number(document.getElementById('sim-durasi').value),
+          regulasi: document.getElementById('sim-regulasi').value.trim(),
+          pgTwk: Number(document.getElementById('sim-pg-twk').value),
+          pgTiu: Number(document.getElementById('sim-pg-tiu').value),
+          pgTkp: Number(document.getElementById('sim-pg-tkp').value),
+          pgTotal: Number(document.getElementById('sim-pg-total').value),
+          bankMode: document.getElementById('sim-bank-mode').value
+        };
+
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan & menerapkan...';
+        try {
+          const res = await apiCall('adminUpdateSimulasi', payload);
+          if (!res.ok) throw new Error(res.error || 'Gagal memperbarui pengaturan simulasi.');
+          if (res.simConfig) applySimConfig(res.simConfig);
+          document.title = getRouteTitle(state.route);
+          toast(res.message, 'ok');
+          await loadManagerOverview();
+        } catch (err) {
+          toast(err.message, 'err');
+          btn.disabled = false;
+          btn.textContent = 'Simpan & Terapkan ke Seluruh Peserta';
+        }
+      });
     }
   }
 
@@ -1585,12 +1941,84 @@
       const res = await apiCall('adminGetOverview');
       if (!res.ok) throw new Error(res.error || 'Gagal memuat monitoring.');
       state.mgrData = res;
-      if (state.route === '/manajemen') render();
+      if (res.simConfig) applySimConfig(res.simConfig);
+      if (res.notifications) state.adminNotif = res.notifications;
+      if (state.route === '/manajemen' || state.route === '/beranda') render();
     } catch (err) {
       toast(err.message, 'err');
     } finally {
       state.mgrFetching = false;
     }
+  }
+
+  async function fetchAdminNotifications(isInitialLogin) {
+    if (!state.user || !state.user.isManager || state.adminNotifFetching) return;
+    state.adminNotifFetching = true;
+    try {
+      const res = await apiCall('adminGetNotifications');
+      if (!res || !res.ok || !res.notifications) return;
+
+      if (res.simConfig) applySimConfig(res.simConfig);
+      const notif = res.notifications;
+      const isFirstSnapshot = state.knownOngoingIds.size === 0 && state.knownFinishedIds.size === 0 && !state.adminLoginAlerted;
+
+      if (isInitialLogin || isFirstSnapshot) {
+        state.adminLoginAlerted = true;
+        notif.ongoingExams.forEach(x => state.knownOngoingIds.add(x.examId));
+        notif.recentFinished.forEach(x => state.knownFinishedIds.add(x.historyId));
+
+        // Notifikasi langsung saat Admin login / membuka aplikasi
+        if (notif.counts.ongoing > 0) {
+          const names = notif.ongoingExams.slice(0, 3).map(x => x.fullName).join(', ');
+          toast(`Live Ujian: ${notif.counts.ongoing} peserta sedang ujian (${names}${notif.counts.ongoing > 3 ? ', dll.' : ''}).`, 'info');
+        }
+        if (notif.counts.totalFinished > 0) {
+          toast(`Info Hasil Peserta: ${notif.counts.passed} Lulus PG · ${notif.counts.failed} Tidak Lulus PG.`, notif.counts.passed > 0 ? 'ok' : 'info');
+        }
+      } else {
+        // Deteksi perubahan baru secara live saat polling 30 detik
+        notif.ongoingExams.forEach(ex => {
+          if (!state.knownOngoingIds.has(ex.examId)) {
+            state.knownOngoingIds.add(ex.examId);
+            toast(`Mulai Ujian: ${ex.fullName} sedang mengerjakan simulasi CAT.`, 'info');
+          }
+        });
+        notif.recentFinished.forEach(fin => {
+          if (!state.knownFinishedIds.has(fin.historyId)) {
+            state.knownFinishedIds.add(fin.historyId);
+            if (fin.passed) {
+              toast(`Selesai Ujian (LULUS): ${fin.fullName} — Skor ${fin.totalScore}`, 'ok');
+            } else {
+              toast(`Selesai Ujian (TIDAK LULUS): ${fin.fullName} — Skor ${fin.totalScore}`, 'err');
+            }
+          }
+        });
+      }
+
+      state.adminNotif = notif;
+      if (state.route === '/beranda') render();
+    } catch {}
+    finally {
+      state.adminNotifFetching = false;
+    }
+  }
+
+  function stopAdminNotifPolling() {
+    if (state.adminPollId) {
+      clearInterval(state.adminPollId);
+      state.adminPollId = null;
+    }
+  }
+
+  function startAdminNotifPolling(isInitialLogin) {
+    stopAdminNotifPolling();
+    if (!state.user || !state.user.isManager) return;
+    fetchAdminNotifications(Boolean(isInitialLogin));
+    state.adminPollId = setInterval(() => {
+      if (!document.hidden && state.route !== '/ruang-ujian') {
+        fetchAdminNotifications(false);
+      }
+    }, 30000);
   }
 
   async function openManagerUserHistory(targetUserId, fullName) {
@@ -1748,7 +2176,7 @@
     wsPanduan['!cols'] = [{ wch: 46 }, { wch: 84 }];
     window.XLSX.utils.book_append_sheet(wb, wsPanduan, 'Panduan_Pengisian');
 
-    window.XLSX.writeFile(wb, 'Template-Bank-Soal-CPNS-2026.xlsx');
+    window.XLSX.writeFile(wb, `Template-Bank-Soal-CPNS-${getSim().tahun}.xlsx`);
     toast('Template Excel (.xlsx) rapi berhasil diunduh.', 'ok');
   }
 
@@ -1928,7 +2356,8 @@
     return convertMatrixToResult(matrix);
   }
 
-  function openImportSoalModal() {
+  function openImportSoalModal(defaultYear) {
+    const initYear = Number(defaultYear) || getSim().tahun;
     let parsedValid = [];
 
     showModal(`
@@ -1939,7 +2368,10 @@
       <p style="font-size:0.86rem;color:#475569;margin-bottom:14px;">
         Isi soal pada file <strong>Excel (.xlsx / .xls)</strong> menggunakan template standar lalu unggah di sini. Aplikasi otomatis mengurai kolom, memvalidasi format, dan mengirim per 300 soal agar aman hingga puluhan ribu soal.
       </p>
-
+<div class="form-group">
+   <label for="inp-target-year">Target Tahun Bank Soal</label>
+   <input id="inp-target-year" class="input-control" type="number" min="2020" max="2050" value="${initYear}" required />
+ </div>
       <div class="form-group">
         <label for="inp-file-soal">Pilih File Excel (.xlsx / .xls) — atau CSV / JSON</label>
         <input id="inp-file-soal" class="input-control" type="file" accept=".xlsx,.xls,.csv,.json,.txt" />
@@ -2063,7 +2495,8 @@
           bar.style.width = pct + '%';
           lbl.textContent = `Mengirim soal ${offset + 1}–${Math.min(parsedValid.length, offset + batch.length)} dari ${parsedValid.length}...`;
 
-          const res = await apiCall('adminImportSoal', { items: batch });
+          const targetYear = Number(document.getElementById('inp-target-year')?.value) || initYear;
+          const res = await apiCall('adminImportSoal', { items: batch, targetYear });
           if (!res.ok) throw new Error(res.error || 'Gagal mengimport gelombang data.');
           totalAdded += Number(res.added || 0);
           totalSkipped += Number(res.skipped || 0);
@@ -2119,16 +2552,19 @@
     const initialRoute = getRouteFromHash();
 
     if (state.token && state.user) {
-      // Langsung tampilkan aplikasi tanpa menunggu cold-start server
       navigate(state.exam ? '/ruang-ujian' : initialRoute, true);
 
-      // Validasi diam-diam di latar belakang
       apiCall('validateSession').then(res => {
         if (res && res.ok && res.user) {
-          const changed = JSON.stringify(res.user) !== JSON.stringify(state.user);
+          const simChanged = res.simConfig ? applySimConfig(res.simConfig) : false;
+          const userChanged = JSON.stringify(res.user) !== JSON.stringify(state.user);
           saveSession(state.token, res.user);
-          if (changed) {
-            navigate(state.exam ? '/ruang-ujian' : (hasAccess() ? '/beranda' : '/akses-menu'), true);
+          if (simChanged || userChanged) {
+            document.title = getRouteTitle(state.route);
+            navigate(state.exam ? '/ruang-ujian' : (hasAccess() ? state.route : '/akses-menu'), true);
+          }
+          if (res.user.isManager && !state.adminPollId) {
+            startAdminNotifPolling(true);
           }
         } else if (res && res.ok === false) {
           clearSession();
@@ -2139,7 +2575,14 @@
       return;
     }
 
+    // Untuk layar masuk/daftar, sinkronkan tahun & passing grade terbaru dari server
     navigate(initialRoute === '/daftar' ? '/daftar' : '/masuk', true);
+    apiCall('getPublicConfig').then(res => {
+      if (res && res.ok && res.simConfig && applySimConfig(res.simConfig)) {
+        document.title = getRouteTitle(state.route);
+        render();
+      }
+    }).catch(() => {});
   }
 
   boot();
