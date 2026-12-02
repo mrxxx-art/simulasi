@@ -42,6 +42,7 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     pppkMeta: { tahun: '2026', total: 0, counts: { TEKNIS: 0, MANAJERIAL: 0, SOSIOKULTURAL: 0, WAWANCARA: 0 }, jabatanCounts: {} },
     pppkMetaLoaded: false,
     pppkMetaFetching: false,
+    pppkMetaLastFetchMs: 0,
     activeModule: 'CPNS',
     selectedPppkJabatan: 'ALL',
     historyModFilter: 'ALL',
@@ -3851,59 +3852,3 @@ function downloadPppkExcelTemplate() {
 
   boot();
 })();
-
-/* ==========================================================================
-   MODE FOKUS UJIAN (ANTI-COPY, OVERLAY PERINGATAN, ANTI-PRINT)
-   ========================================================================== */
-
-body.exam-locked-mode,
-body.exam-locked-mode .cat-shell {
-  -webkit-user-select: none;
-  -moz-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-}
-
-.exam-lock-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 9990;
-  background: rgba(15, 23, 42, 0.88);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-
-.exam-lock-card {
-  width: 100%;
-  max-width: 480px;
-  background: #ffffff;
-  border-radius: 18px;
-  padding: 28px 24px;
-  text-align: center;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
-  border: 2px solid #fca5a5;
-}
-
-.exam-lock-card h2 {
-  font-size: 1.25rem;
-  color: #0f172a;
-  margin-bottom: 10px;
-}
-
-.exam-lock-card p {
-  font-size: 0.93rem;
-  color: #475569;
-  line-height: 1.55;
-  margin-bottom: 10px;
-}
-
-@media print {
-  body.exam-locked-mode .cat-shell,
-  body.exam-locked-mode #app {
-    display: none !important;
-  }
-}
