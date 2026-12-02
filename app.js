@@ -8,6 +8,7 @@
   const STORAGE_HIST = 'cat2026_history_cache';
 const STORAGE_SIM = 'cat2026_sim_config_v1';
   const STORAGE_PPPK = 'cat2026_pppk_config_v1';
+  const STORAGE_MGR = 'cat2026_mgr_cache_v1';
 
   const DEFAULT_SIM = {
     tahun: 2026,
@@ -58,7 +59,8 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     exam: safeJsonParse(localStorage.getItem(STORAGE_EXAM), null),
     examTimerId: null,
     navSubFilter: 'ALL',
-    mgrData: null,
+    mgrData: safeJsonParse(sessionStorage.getItem(STORAGE_MGR), null),
+    mgrLastFetchMs: 0,
     mgrFetching: false,
     mgrSearch: '',
     mgrFilter: 'ALL',
@@ -2350,7 +2352,9 @@ document.querySelectorAll('[data-simmod]').forEach(b => {
  }
 
     if (state.route === '/manajemen' && state.user.isManager) {
-      if (!state.mgrData && !state.mgrFetching) loadManagerOverview();
+      if (!state.mgrFetching && (!state.mgrData || Date.now() - state.mgrLastFetchMs > 20000)) {
+  loadManagerOverview();
+}
 
       document.getElementById('btn-mgr-refresh')?.addEventListener('click', loadManagerOverview);
       document.querySelectorAll('[data-mtab]').forEach(b => {
@@ -2668,6 +2672,8 @@ document.querySelectorAll('[data-simmod]').forEach(b => {
       const res = await apiCall('adminGetOverview');
       if (!res.ok) throw new Error(res.error || 'Gagal memuat monitoring.');
       state.mgrData = res;
+   state.mgrLastFetchMs = Date.now();
+   try { sessionStorage.setItem(STORAGE_MGR, JSON.stringify(res)); } catch {}
       applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta);
       if (res.notifications) state.adminNotif = res.notifications;
       if (state.route === '/manajemen' || state.route === '/beranda') render();
