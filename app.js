@@ -5,8 +5,9 @@
   const STORAGE_TOKEN = 'cat2026_session_token';
   const STORAGE_USER = 'cat2026_user_cache';
   const STORAGE_EXAM = 'cat2026_active_exam_v1';
- const STORAGE_HIST = 'cat2026_history_cache';
-  const STORAGE_SIM = 'cat2026_sim_config_v1';
+  const STORAGE_HIST = 'cat2026_history_cache';
+const STORAGE_SIM = 'cat2026_sim_config_v1';
+  const STORAGE_PPPK = 'cat2026_pppk_config_v1';
 
   const DEFAULT_SIM = {
     tahun: 2026,
@@ -20,10 +21,27 @@
     updatedAt: ''
   };
 
+  const DEFAULT_PPPK = {
+    tahun: 2026,
+    regulasi: 'Standar Seleksi Kompetensi PPPK 2026',
+    durasiMenit: 130,
+    pgTeknis: 0,
+    pgMansos: 0,
+    pgWawancara: 0,
+    pgTotal: 0,
+    bankMode: 'RANKING',
+    updatedAt: ''
+  };
+
   const state = {
     token: localStorage.getItem(STORAGE_TOKEN) || '',
     user: safeJsonParse(localStorage.getItem(STORAGE_USER), null),
     simConfig: Object.assign({}, DEFAULT_SIM, safeJsonParse(localStorage.getItem(STORAGE_SIM), {})),
+    pppkConfig: Object.assign({}, DEFAULT_PPPK, safeJsonParse(localStorage.getItem(STORAGE_PPPK), {})),
+    pppkMeta: { tahun: '2026', total: 0, counts: { TEKNIS: 0, MANAJERIAL: 0, SOSIOKULTURAL: 0, WAWANCARA: 0 }, jabatanCounts: {} },
+    activeModule: 'CPNS',
+    selectedPppkJabatan: 'ALL',
+    historyModFilter: 'ALL',
     route: '/masuk',
     authMode: 'login',
     guideTab: 'ringkasan',
@@ -40,7 +58,7 @@
     mgrSearch: '',
     mgrFilter: 'ALL',
     mgrTab: 'peserta',
-    // Notifikasi Live Khusus Admin
+    mgrSimTab: 'CPNS',
     adminNotif: null,
     adminNotifTab: 'ALL',
     adminNotifFetching: false,
@@ -54,12 +72,40 @@
     return Object.assign({}, DEFAULT_SIM, state.simConfig || {});
   }
 
-  function applySimConfig(cfg) {
-    if (!cfg || typeof cfg !== 'object') return false;
-    const merged = Object.assign({}, DEFAULT_SIM, cfg);
-    const changed = JSON.stringify(merged) !== JSON.stringify(state.simConfig);
-    state.simConfig = merged;
-    localStorage.setItem(STORAGE_SIM, JSON.stringify(merged));
+  function getPppk() {
+    return Object.assign({}, DEFAULT_PPPK, state.pppkConfig || {});
+  }
+
+  function getUserModules() {
+    if (!state.user) return ['CPNS'];
+    if (state.user.isManager) return ['CPNS', 'PPPK'];
+    const arr = Array.isArray(state.user.modules) ? state.user.modules : ['CPNS'];
+    return arr.length ? arr : ['CPNS'];
+  }
+
+  function syncActiveModule() {
+    const mods = getUserModules();
+    if (!mods.includes(state.activeModule)) state.activeModule = mods[0];
+    return state.activeModule;
+  }
+
+  function applySimConfig(cfg, pppkCfg, pppkMeta) {
+    let changed = false;
+    if (cfg && typeof cfg === 'object') {
+      const merged = Object.assign({}, DEFAULT_SIM, cfg);
+      if (JSON.stringify(merged) !== JSON.stringify(state.simConfig)) changed = true;
+      state.simConfig = merged;
+      localStorage.setItem(STORAGE_SIM, JSON.stringify(merged));
+    }
+    if (pppkCfg && typeof pppkCfg === 'object') {
+      const mergedP = Object.assign({}, DEFAULT_PPPK, pppkCfg);
+      if (JSON.stringify(mergedP) !== JSON.stringify(state.pppkConfig)) changed = true;
+      state.pppkConfig = mergedP;
+      localStorage.setItem(STORAGE_PPPK, JSON.stringify(mergedP));
+    }
+    if (pppkMeta && typeof pppkMeta === 'object') {
+      state.pppkMeta = pppkMeta;
+    }
     return changed;
   }
 
@@ -435,7 +481,7 @@
         <div class="topbar-inner">
           <div class="brand" id="brand-home">
             <img src="./favicon.svg" alt="Logo CAT 2026" />
-            <span>CAT SKD CPNS ${getSim().tahun}</span>
+            <span>CAT ASN ${getSim().tahun}</span>
           </div>
           <nav class="nav-links">
             ${navItems.map(item => `
@@ -523,6 +569,20 @@
                 <label for="reg-password2">Ulangi Kata Sandi</label>
                 <input id="reg-password2" name="password2" class="input-control" type="password" placeholder="Ketik ulang kata sandi" required minlength="6" maxlength="64" />
               </div>
+              <div class="form-group">
+                <label>Pilih Modul Simulasi (Bisa Pilih Keduanya)</label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                  <label style="display:flex;align-items:center;gap:8px;padding:11px 12px;border:1.5px solid #cbd5e1;border-radius:12px;background:#f8fafc;cursor:pointer;margin:0;font-weight:700;">
+                    <input type="checkbox" id="reg-mod-cpns" value="CPNS" checked />
+                    <span>Modul CPNS</span>
+                  </label>
+                  <label style="display:flex;align-items:center;gap:8px;padding:11px 12px;border:1.5px solid #cbd5e1;border-radius:12px;background:#f8fafc;cursor:pointer;margin:0;font-weight:700;">
+                    <input type="checkbox" id="reg-mod-pppk" value="PPPK" />
+                    <span>Modul PPPK</span>
+                  </label>
+                </div>
+                <div class="input-hint">Centang salah satu atau keduanya sesuai ujian yang ingin dilatih.</div>
+              </div>
               <button type="submit" id="btn-submit-reg" class="btn btn-success btn-block">Daftar Sekarang</button>
             </form>
           `}
@@ -551,7 +611,7 @@
       try {
         const res = await apiCall('login', { username, password });
         if (!res.ok) throw new Error(res.error || 'Gagal masuk.');
-        if (res.simConfig) applySimConfig(res.simConfig);
+        if (res.simConfig) applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta);
    saveSession(res.token, res.user);
    toast('Berhasil masuk.', 'ok');
    navigate(hasAccess() ? '/beranda' : '/akses-menu', true);
@@ -565,7 +625,7 @@
       }
     });
 
-    document.getElementById('form-register')?.addEventListener('submit', async (e) => {
+document.getElementById('form-register')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = document.getElementById('btn-submit-reg');
       const fullName = document.getElementById('reg-fullname').value.trim();
@@ -578,10 +638,18 @@
         return;
       }
 
+      const modules = [];
+      if (document.getElementById('reg-mod-cpns')?.checked) modules.push('CPNS');
+      if (document.getElementById('reg-mod-pppk')?.checked) modules.push('PPPK');
+      if (modules.length === 0) {
+        toast('Pilih minimal satu modul simulasi (CPNS atau PPPK).', 'err');
+        return;
+      }
+
       btn.disabled = true;
       btn.textContent = 'Mendaftarkan...';
       try {
-        const res = await apiCall('register', { fullName, username, password });
+        const res = await apiCall('register', { fullName, username, password, modules });
         if (!res.ok) throw new Error(res.error || 'Pendaftaran gagal.');
         toast(res.message || 'Pendaftaran berhasil. Silakan masuk.', 'ok');
         state.authMode = 'login';
@@ -668,7 +736,7 @@
   // VIEW: BERANDA & BRIEFING
   // ==========================================================================
 
-  function renderAdminDashboardNotif() {
+function renderAdminDashboardNotif() {
     if (!state.user || !state.user.isManager) return '';
     const n = state.adminNotif;
     const sim = getSim();
@@ -693,6 +761,7 @@
         : n.ongoingExams.map(ex => `
             <div class="notif-row is-ongoing">
               <div>
+                <span class="badge ${ex.module === 'PPPK' ? 'badge-amber' : 'badge-blue'}">${esc(ex.module || 'CPNS')}</span>
                 <span class="badge badge-blue">SEDANG UJIAN</span>
                 <strong style="margin-left:6px;">${esc(ex.fullName)}</strong>
                 <span style="font-size:0.82rem;color:#475569;">(@${esc(ex.username)})</span>
@@ -709,6 +778,7 @@
           rows.push(`
             <div class="notif-row is-ongoing">
               <div>
+                <span class="badge ${ex.module === 'PPPK' ? 'badge-amber' : 'badge-blue'}">${esc(ex.module || 'CPNS')}</span>
                 <span class="badge badge-blue">SEDANG UJIAN</span>
                 <strong style="margin-left:6px;">${esc(ex.fullName)}</strong>
                 <span style="font-size:0.82rem;color:#475569;">(@${esc(ex.username)})</span>
@@ -728,14 +798,18 @@
       }).slice(0, 15);
 
       finList.forEach(f => {
+        const scoreLine = f.module === 'PPPK'
+          ? `Skor Total: <strong>${f.totalScore}</strong> (Teknis ${f.twkScore} · Mansoskul ${f.tiuScore} · Wawancara ${f.tkpScore})`
+          : `Skor Total: <strong>${f.totalScore}</strong> (TWK ${f.twkScore} · TIU ${f.tiuScore} · TKP ${f.tkpScore})`;
         rows.push(`
           <div class="notif-row ${f.passed ? 'is-passed' : 'is-failed'}">
             <div>
-              <span class="badge ${f.passed ? 'badge-green' : 'badge-red'}">${f.passed ? 'SELESAI · LULUS PG' : 'SELESAI · TIDAK LULUS'}</span>
+              <span class="badge ${f.module === 'PPPK' ? 'badge-amber' : 'badge-blue'}">${esc(f.module || 'CPNS')}</span>
+              <span class="badge ${f.passed ? 'badge-green' : 'badge-red'}">${f.passed ? 'SELESAI · LULUS' : 'SELESAI · TIDAK LULUS'}</span>
               <strong style="margin-left:6px;">${esc(f.fullName)}</strong>
               <span style="font-size:0.82rem;color:#475569;">(@${esc(f.username)})</span>
               <div style="font-size:0.8rem;color:#475569;margin-top:3px;">
-                Skor Total: <strong>${f.totalScore}</strong> (TWK ${f.twkScore} · TIU ${f.tiuScore} · TKP ${f.tkpScore}) · ${formatDateTime(f.createdAt)}
+                ${scoreLine} · ${formatDateTime(f.createdAt)}
               </div>
             </div>
             <button class="btn btn-outline btn-sm" data-dash-detail="${esc(f.historyId)}">Bedah Hasil</button>
@@ -751,9 +825,9 @@
       <section class="notif-panel">
         <div class="section-head" style="margin-bottom:14px;">
           <div>
-            <h3><span class="live-dot"></span>Notifikasi Ujian Peserta (Live · Simulasi ${sim.tahun})</h3>
+            <h3><span class="live-dot"></span>Notifikasi Ujian Peserta (Live · CPNS ${sim.tahun} & PPPK ${getPppk().tahun})</h3>
             <p style="font-size:0.82rem;color:#64748b;margin-top:2px;">
-              Pembaruan otomatis setiap 30 detik · Passing Grade Aktif: TWK ${sim.pgTwk} · TIU ${sim.pgTiu} · TKP ${sim.pgTkp} · Total ${sim.pgTotal}
+              Pembaruan otomatis setiap 30 detik · Passing Grade CPNS: TWK ${sim.pgTwk} · TIU ${sim.pgTiu} · TKP ${sim.pgTkp} · Total ${sim.pgTotal}
             </p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -769,9 +843,9 @@
             <div class="sub">Peserta aktif mengerjakan</div>
           </div>
           <div class="stat-tile" style="border-bottom-color:#059669;padding:14px 16px;">
-            <div class="label">Selesai · Lulus PG</div>
+            <div class="label">Selesai · Lulus</div>
             <div class="val" style="font-size:1.5rem;color:#059669;">${c.passed}</div>
-            <div class="sub">Memenuhi seluruh ambang batas</div>
+            <div class="sub">Memenuhi ambang batas / lulus</div>
           </div>
           <div class="stat-tile" style="border-bottom-color:#dc2626;padding:14px 16px;">
             <div class="label">Selesai · Tidak Lulus</div>
@@ -788,7 +862,7 @@
         <div class="guide-tabs" style="margin-bottom:12px;">
           <button class="guide-tab ${tab === 'ALL' ? 'active' : ''}" data-ntab="ALL">Semua (${c.ongoing + n.recentFinished.length})</button>
           <button class="guide-tab ${tab === 'ONGOING' ? 'active' : ''}" data-ntab="ONGOING">Sedang Ujian (${c.ongoing})</button>
-          <button class="guide-tab ${tab === 'PASSED' ? 'active' : ''}" data-ntab="PASSED">Lulus PG (${c.passed})</button>
+          <button class="guide-tab ${tab === 'PASSED' ? 'active' : ''}" data-ntab="PASSED">Lulus (${c.passed})</button>
           <button class="guide-tab ${tab === 'FAILED' ? 'active' : ''}" data-ntab="FAILED">Tidak Lulus (${c.failed})</button>
         </div>
 
@@ -819,6 +893,10 @@
       </section>
 
       ${state.user.isManager ? renderAdminDashboardNotif() : ''}
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        ${getUserModules().map(m => `<span class="badge ${m === 'PPPK' ? 'badge-amber' : 'badge-blue'}">Modul ${m} Aktif</span>`).join('')}
+      </div>
 
       <section class="grid-4" style="margin-bottom:24px;">
         <div class="stat-tile">
@@ -863,12 +941,85 @@
   }
 
   function renderSimulasiBriefing() {
+    const mods = getUserModules();
+    const activeMod = syncActiveModule();
     const sim = getSim();
+    const pppk = getPppk();
+    const pm = state.pppkMeta || { total: 0, counts: { TEKNIS: 0, MANAJERIAL: 0, SOSIOKULTURAL: 0, WAWANCARA: 0 }, jabatanCounts: {} };
+    const jabList = Object.keys(pm.jabatanCounts || {}).sort();
+
+    const modSwitcher = mods.length > 1 ? `
+      <div class="guide-tabs" style="margin-bottom:18px;">
+        <button class="guide-tab ${activeMod === 'CPNS' ? 'active' : ''}" data-simmod="CPNS">Modul CPNS (${sim.tahun})</button>
+        <button class="guide-tab ${activeMod === 'PPPK' ? 'active' : ''}" data-simmod="PPPK">Modul PPPK (${pppk.tahun})</button>
+      </div>` : '';
+
+    if (activeMod === 'PPPK') {
+      const availTeknis = state.selectedPppkJabatan === 'ALL'
+        ? (pm.counts.TEKNIS || 0)
+        : (pm.jabatanCounts[state.selectedPppkJabatan] || 0);
+      const qTek = Math.min(90, availTeknis);
+      const qMan = Math.min(25, pm.counts.MANAJERIAL || 0);
+      const qSos = Math.min(20, pm.counts.SOSIOKULTURAL || 0);
+      const qWaw = Math.min(10, pm.counts.WAWANCARA || 0);
+      const estTotal = qTek + qMan + qSos + qWaw;
+
+      return `
+        ${modSwitcher}
+        <div class="grid-2" style="align-items:start;">
+          <section class="card-3d">
+            <span class="badge badge-amber">MODUL PPPK · Tahun ${pppk.tahun}</span>
+            <h2 style="margin:12px 0 8px;">Simulasi CAT Seleksi Kompetensi PPPK ${pppk.tahun}</h2>
+            <p style="color:#475569;font-size:0.94rem;margin-bottom:14px;">
+              Acuan: <strong>${esc(pppk.regulasi)}</strong>. Seluruh soal PPPK diambil langsung dari Bank Soal PPPK Tahun ${pppk.tahun} dan diacak berbeda pada setiap sesi.
+            </p>
+
+            <div class="form-group">
+              <label for="sel-pppk-jabatan">Pilih Jabatan (Kompetensi Teknis)</label>
+              <select id="sel-pppk-jabatan" class="input-control">
+                <option value="ALL" ${state.selectedPppkJabatan === 'ALL' ? 'selected' : ''}>Semua Jabatan / Umum (${pm.counts.TEKNIS || 0} soal tersedia)</option>
+                ${jabList.map(j => `<option value="${esc(j)}" ${state.selectedPppkJabatan === j ? 'selected' : ''}>${esc(j)} (${pm.jabatanCounts[j]} soal)</option>`).join('')}
+              </select>
+            </div>
+
+            <div class="table-wrap" style="margin-bottom:18px;">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Kompetensi</th><th>Soal Sesi</th><th>Penilaian</th><th>Ambang Batas</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>Teknis</strong></td><td>${qTek} / 90</td><td>Benar +5, Salah 0</td><td>${pppk.bankMode === 'PASSING_GRADE' ? pppk.pgTeknis : 'Peringkat'}</td></tr>
+                  <tr><td><strong>Manajerial</strong></td><td>${qMan} / 25</td><td>Skala 1–4, Kosong 0</td><td rowspan="2">${pppk.bankMode === 'PASSING_GRADE' ? pppk.pgMansos + ' (Gab.)' : 'Peringkat'}</td></tr>
+                  <tr><td><strong>Sosial Kultural</strong></td><td>${qSos} / 20</td><td>Skala 1–4, Kosong 0</td></tr>
+                  <tr><td><strong>Wawancara</strong></td><td>${qWaw} / 10</td><td>Skala 1–4, Kosong 0</td><td>${pppk.bankMode === 'PASSING_GRADE' ? pppk.pgWawancara : 'Peringkat'}</td></tr>
+                  <tr><td><strong>Total Sesi</strong></td><td><strong>${estTotal} Soal</strong></td><td><strong>Waktu ${pppk.durasiMenit} Menit</strong></td><td><strong>${pppk.bankMode === 'PASSING_GRADE' ? pppk.pgTotal : 'Peringkat Terbaik'}</strong></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <button id="btn-start-exam" class="btn btn-warning btn-block" ${estTotal === 0 ? 'disabled' : ''}>
+              ${estTotal === 0 ? 'Bank Soal PPPK Tahun ' + pppk.tahun + ' Belum Tersedia' : 'Mulai Ujian CAT PPPK ' + pppk.tahun + ' Sekarang'}
+            </button>
+          </section>
+
+          <section class="card-soft">
+            <div style="margin-bottom:16px;">${renderWorkstationSVG(true)}</div>
+            <h3 style="margin-bottom:10px;">Ketentuan Simulasi PPPK</h3>
+            <ul class="materi-list">
+              <li>Durasi pengerjaan standar <strong>${pppk.durasiMenit} menit</strong> untuk maksimal 145 butir soal.</li>
+              <li>Kompetensi Teknis menggunakan sistem benar <strong>+5</strong> dan salah <strong>0</strong>.</li>
+              <li>Kompetensi Manajerial, Sosial Kultural, dan Wawancara memakai 4 opsi jawaban (A–D) dengan bobot skor <strong>1–4</strong>.</li>
+              <li>Seluruh soal berasal murni dari <strong>BankSoalPPPK</strong> sehingga setiap kali mengulang soal akan diacak dari kumpulan soal yang belum pernah dikerjakan.</li>
+            </ul>
+          </section>
+        </div>`;
+    }
+
     return `
+      ${modSwitcher}
       <div class="grid-2" style="align-items:start;">
         <section class="card-3d">
-          <span class="badge badge-blue">CAT BKN · Tahun ${sim.tahun}</span>
-          <h2 style="margin:12px 0 8px;">Persiapan Simulasi SKD ${sim.tahun}</h2>
+          <span class="badge badge-blue">MODUL CPNS · Tahun ${sim.tahun}</span>
+          <h2 style="margin:12px 0 8px;">Persiapan Simulasi SKD CPNS ${sim.tahun}</h2>
           <p style="color:#475569;font-size:0.94rem;margin-bottom:18px;">
             Acuan aktif: <strong>${esc(sim.regulasi)}</strong>. Setiap kali memulai ujian, sistem secara otomatis menyusun 110 soal acak berbeda agar tiap peserta dan tiap ulangan mendapat paket soal segar.
           </p>
@@ -885,12 +1036,12 @@
               </tbody>
             </table>
           </div>
-          <button id="btn-start-exam" class="btn btn-primary btn-block">Mulai Ujian CAT ${sim.tahun} Sekarang</button>
+          <button id="btn-start-exam" class="btn btn-primary btn-block">Mulai Ujian CAT CPNS ${sim.tahun} Sekarang</button>
         </section>
 
         <section class="card-soft">
           <div style="margin-bottom:16px;">${renderWorkstationSVG(true)}</div>
-          <h3 style="margin-bottom:10px;">Tata Tertib Simulasi</h3>
+          <h3 style="margin-bottom:10px;">Tata Tertib Simulasi CPNS</h3>
           <ul class="materi-list">
             <li>Waktu hitung mundur berjalan <strong>${sim.durasiMenit} menit</strong> secara otomatis.</li>
             <li>Kelulusan mensyaratkan nilai minimal di setiap subtes (TWK ≥ ${sim.pgTwk}, TIU ≥ ${sim.pgTiu}, TKP ≥ ${sim.pgTkp}) serta skor keseluruhan minimal <strong>${sim.pgTotal}</strong>.</li>
@@ -901,13 +1052,16 @@
         </section>
       </div>`;
   }
-
   // ==========================================================================
   // VIEW: RUANG UJIAN CAT (UPDATE DOM PARSIAL = 0 LAG)
   // ==========================================================================
 
-  function renderExamRoom() {
+function renderExamRoom() {
     const ex = state.exam;
+    const isPppk = ex.module === 'PPPK';
+    const subFilters = isPppk
+      ? [['ALL', 'Semua'], ['TEKNIS', 'Teknis'], ['MANAJERIAL', 'Manaj'], ['SOSIOKULTURAL', 'Soskul'], ['WAWANCARA', 'Wawan']]
+      : [['ALL', 'Semua'], ['TWK', 'TWK'], ['TIU', 'TIU'], ['TKP', 'TKP']];
     const totalQ = ex.questions.length;
     const answeredCount = Object.keys(ex.answers).length;
     const remSec = getRemainingSeconds();
@@ -917,7 +1071,7 @@
         <header class="cat-header">
           <div class="cat-header-inner">
             <div class="cat-meta">
-              <strong style="font-size:1rem;">CAT SKD CPNS ${getSim().tahun}</strong>
+              <strong style="font-size:1rem;">${isPppk ? 'CAT SELEKSI PPPK ' + getPppk().tahun : 'CAT SKD CPNS ' + getSim().tahun}</strong>
               <span class="cat-chip">Peserta: ${esc(state.user.fullName)}</span>
               <span class="cat-chip" style="color:#86efac;">Dijawab: <b id="exam-ans-cnt">${answeredCount}</b>/${totalQ}</span>
               <span class="cat-chip" style="color:#fca5a5;">Belum: <b id="exam-unans-cnt">${totalQ - answeredCount}</b></span>
@@ -934,10 +1088,10 @@
 
           <aside class="nav-panel">
             <h3>Navigasi Soal (1–${totalQ})</h3>
-            <div class="nav-subfilter">
-              ${['ALL', 'TWK', 'TIU', 'TKP'].map(sf => `
+            <div class="nav-subfilter" style="grid-template-columns:repeat(${subFilters.length},1fr);">
+              ${subFilters.map(([sf, lbl]) => `
                 <button type="button" class="subf-btn ${state.navSubFilter === sf ? 'active' : ''}" data-subf="${sf}">
-                  ${sf === 'ALL' ? 'Semua' : sf}
+                  ${lbl}
                 </button>`).join('')}
             </div>
             <div class="num-grid" id="exam-num-grid">${renderNavGridInner()}</div>
@@ -958,12 +1112,15 @@
     const chosen = ex.answers[String(q.no)] || '';
     const isFlagged = Boolean(ex.flagged[String(q.no)]);
     const hasVisualOpts = q.options.some(o => Boolean(o.visual));
+    const badgeCls = (q.subtes === 'TWK' || q.subtes === 'TEKNIS') ? 'badge-blue'
+      : (q.subtes === 'TIU' || q.subtes === 'MANAJERIAL') ? 'badge-amber'
+      : (q.subtes === 'TKP' || q.subtes === 'SOSIOKULTURAL') ? 'badge-green' : 'badge-slate';
 
     return `
       <div class="question-head">
         <div class="question-num">Soal Nomor ${q.no} dari ${totalQ}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <span class="badge ${q.subtes === 'TWK' ? 'badge-blue' : q.subtes === 'TIU' ? 'badge-amber' : 'badge-green'}">${esc(q.subtes)}</span>
+          <span class="badge ${badgeCls}">${esc(q.subtes)}</span>
           <span class="badge badge-slate">${esc(q.submateri)}</span>
         </div>
       </div>
@@ -1289,7 +1446,7 @@
       ${content}`;
   }
 
-  function renderHistoryView() {
+function renderHistoryView() {
     const sim = getSim();
     const list = state.historyList;
     return `
@@ -1312,20 +1469,27 @@
             : `<div class="table-wrap">
                 <table class="data-table">
                   <thead>
-                    <tr><th>Tanggal</th><th>TWK (PG ${sim.pgTwk})</th><th>TIU (PG ${sim.pgTiu})</th><th>TKP (PG ${sim.pgTkp})</th><th>Total</th><th>Status</th><th>Durasi</th><th>Aksi</th></tr>
+                    <tr><th>Tanggal & Modul</th><th>TWK / Teknis</th><th>TIU / Mansoskul</th><th>TKP / Wawancara</th><th>Total</th><th>Status</th><th>Durasi</th><th>Aksi</th></tr>
                   </thead>
                   <tbody>
-                    ${list.map(item => `
-                      <tr>
-                        <td>${formatDateTime(item.createdAt)}</td>
-                        <td><span class="badge ${item.twkScore >= sim.pgTwk ? 'badge-green' : 'badge-red'}">${item.twkScore}</span></td>
-                        <td><span class="badge ${item.tiuScore >= sim.pgTiu ? 'badge-green' : 'badge-red'}">${item.tiuScore}</span></td>
-                        <td><span class="badge ${item.tkpScore >= sim.pgTkp ? 'badge-green' : 'badge-red'}">${item.tkpScore}</span></td>
-                        <td><strong>${item.totalScore}</strong> / 550</td>
-                        <td><span class="badge ${item.passed ? 'badge-green' : 'badge-red'}">${item.passed ? 'LULUS PG' : 'BELUM LULUS'}</span></td>
-                        <td>${formatDurationLabel(item.durationSec)}</td>
-                        <td><button class="btn btn-outline btn-sm" data-open-detail="${esc(item.historyId)}">Lihat Pembahasan</button></td>
-                      </tr>`).join('')}
+                    ${list.map(item => {
+                      const isP = item.module === 'PPPK';
+                      const maxTot = isP ? ((item.scoreDetail && item.scoreDetail.maxScore) || 670) : 550;
+                      return `
+                        <tr>
+                          <td>
+                            <span class="badge ${isP ? 'badge-amber' : 'badge-blue'}" style="margin-right:6px;">${esc(item.module || 'CPNS')}</span>
+                            ${formatDateTime(item.createdAt)}
+                          </td>
+                          <td><span class="badge ${isP ? 'badge-slate' : (item.twkScore >= sim.pgTwk ? 'badge-green' : 'badge-red')}">${isP ? 'Teknis: ' : ''}${item.twkScore}</span></td>
+                          <td><span class="badge ${isP ? 'badge-slate' : (item.tiuScore >= sim.pgTiu ? 'badge-green' : 'badge-red')}">${isP ? 'Mansos: ' : ''}${item.tiuScore}</span></td>
+                          <td><span class="badge ${isP ? 'badge-slate' : (item.tkpScore >= sim.pgTkp ? 'badge-green' : 'badge-red')}">${isP ? 'Wawan: ' : ''}${item.tkpScore}</span></td>
+                          <td><strong>${item.totalScore}</strong> / ${maxTot}</td>
+                          <td><span class="badge ${item.passed ? 'badge-green' : 'badge-red'}">${item.passed ? (isP ? 'SELESAI / LULUS' : 'LULUS PG') : 'BELUM LULUS'}</span></td>
+                          <td>${formatDurationLabel(item.durationSec)}</td>
+                          <td><button class="btn btn-outline btn-sm" data-open-detail="${esc(item.historyId)}">Lihat Pembahasan</button></td>
+                        </tr>`;
+                    }).join('')}
                   </tbody>
                 </table>
                </div>`}
@@ -1342,30 +1506,53 @@
         </div>`;
     }
 
+    const isPppk = d.module === 'PPPK';
+    const sd = d.scoreDetail || {};
     const sim = getSim();
-    const pg = d.passingGrade || { TWK: sim.pgTwk, TIU: sim.pgTiu, TKP: sim.pgTkp, TOTAL: sim.pgTotal };
+    const pg = d.passingGrade || (isPppk
+      ? { TEKNIS: 0, MANSOS: 0, WAWANCARA: 0, TOTAL: 0, MODE: 'RANKING' }
+      : { TWK: sim.pgTwk, TIU: sim.pgTiu, TKP: sim.pgTkp, TOTAL: sim.pgTotal });
+
     const f = state.detailReviewFilter;
     const filtered = (d.review || []).filter(r => {
       if (f === 'ALL') return true;
-      if (f === 'WRONG') return r.subtes === 'TKP' ? r.earned < 5 : r.earned === 0;
+      if (f === 'WRONG') {
+        if (r.subtes === 'TKP') return r.earned < 5;
+        if (r.subtes === 'MANAJERIAL' || r.subtes === 'SOSIOKULTURAL' || r.subtes === 'WAWANCARA') return r.earned < 4;
+        return r.earned === 0;
+      }
       return r.subtes === f;
     });
 
-    return `
-      <div class="section-head">
-        <div>
-          <h2>Hasil & Pembahasan Simulasi</h2>
-          <p style="font-size:0.86rem;color:#64748b;">
-            ${d.fullName ? `Peserta: <strong>${esc(d.fullName)}</strong> · ` : ''}
-            ${formatDateTime(d.createdAt)} · Durasi ${formatDurationLabel(d.durationSec)}
-          </p>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;">
-          <button class="btn btn-outline btn-sm" data-go="/riwayat">← Riwayat</button>
-          <button class="btn btn-primary btn-sm" data-go="/simulasi">Ulangi Simulasi Baru</button>
-        </div>
-      </div>
+    const filterTabs = isPppk
+      ? [['ALL', `Semua (${(d.review || []).length})`], ['WRONG', 'Perlu Evaluasi'], ['TEKNIS', 'Teknis'], ['MANAJERIAL', 'Manajerial'], ['SOSIOKULTURAL', 'Soskul'], ['WAWANCARA', 'Wawancara']]
+      : [['ALL', `Semua (${(d.review || []).length})`], ['WRONG', 'Perlu Evaluasi'], ['TWK', 'TWK'], ['TIU', 'TIU'], ['TKP', 'TKP']];
 
+    const scoreCardsHtml = isPppk ? `
+      <section class="grid-4" style="margin-bottom:22px;">
+        <div class="stat-tile" style="border-bottom-color:#2563eb;">
+          <div class="label">Kompetensi Teknis</div>
+          <div class="val">${d.twkScore} <span style="font-size:0.9rem;color:#64748b;">/ ${sd.maxTeknis || 450}</span></div>
+          <div class="sub">${pg.MODE === 'PASSING_GRADE' ? 'PG: ' + (pg.TEKNIS || 0) : 'Sistem Peringkat'} · Jabatan: ${esc(sd.jabatan || 'ALL')}</div>
+        </div>
+        <div class="stat-tile" style="border-bottom-color:#d97706;">
+          <div class="label">Manajerial & Soskul</div>
+          <div class="val">${d.tiuScore} <span style="font-size:0.9rem;color:#64748b;">/ ${sd.maxMansos || 180}</span></div>
+          <div class="sub">Manajerial ${sd.manajerial || 0} · Soskul ${sd.sosiokultural || 0}</div>
+        </div>
+        <div class="stat-tile" style="border-bottom-color:#059669;">
+          <div class="label">Wawancara CAT</div>
+          <div class="val">${d.tkpScore} <span style="font-size:0.9rem;color:#64748b;">/ ${sd.maxWawancara || 40}</span></div>
+          <div class="sub">${pg.MODE === 'PASSING_GRADE' ? 'PG: ' + (pg.WAWANCARA || 0) : 'Skala bobot 1–4'}</div>
+        </div>
+        <div class="stat-tile" style="border-bottom-color:${d.passed ? '#059669' : '#dc2626'};">
+          <div class="label">Total Skor PPPK</div>
+          <div class="val">${d.totalScore} <span style="font-size:0.9rem;color:#64748b;">/ ${sd.maxScore || 670}</span></div>
+          <div class="sub">
+            <span class="badge ${d.passed ? 'badge-green' : 'badge-red'}">${d.passed ? (pg.MODE === 'PASSING_GRADE' ? 'MEMENUHI PG' : 'SELESAI (PERINGKAT)') : 'BELUM MEMENUHI PG'}</span>
+          </div>
+        </div>
+      </section>` : `
       <section class="grid-4" style="margin-bottom:22px;">
         <div class="stat-tile" style="border-bottom-color:${d.twkScore >= pg.TWK ? '#059669' : '#dc2626'};">
           <div class="label">Skor TWK</div>
@@ -1386,20 +1573,39 @@
           <div class="label">Total Skor</div>
           <div class="val">${d.totalScore} <span style="font-size:0.9rem;color:#64748b;">/ 550</span></div>
           <div class="sub">
-         Ambang batas total: ${pg.TOTAL || sim.pgTotal} ·
-         <span class="badge ${d.passed ? 'badge-green' : 'badge-red'}">${d.passed ? 'MEMENUHI PG' : 'BELUM MEMENUHI PG'}</span>
-       </div>
+            Ambang batas total: ${pg.TOTAL || sim.pgTotal} ·
+            <span class="badge ${d.passed ? 'badge-green' : 'badge-red'}">${d.passed ? 'MEMENUHI PG' : 'BELUM MEMENUHI PG'}</span>
+          </div>
         </div>
-      </section>
+      </section>`;
+
+    return `
+      <div class="section-head">
+        <div>
+          <h2>Hasil & Pembahasan Simulasi <span class="badge ${isPppk ? 'badge-amber' : 'badge-blue'}" style="vertical-align:middle;">${isPppk ? 'MODUL PPPK' : 'MODUL CPNS'}</span></h2>
+          <p style="font-size:0.86rem;color:#64748b;">
+            ${d.fullName ? `Peserta: <strong>${esc(d.fullName)}</strong> · ` : ''}
+            ${formatDateTime(d.createdAt)} · Durasi ${formatDurationLabel(d.durationSec)}
+          </p>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" data-go="/riwayat">← Riwayat</button>
+          <button class="btn btn-primary btn-sm" data-go="/simulasi">Ulangi Simulasi Baru</button>
+        </div>
+      </div>
+
+      ${scoreCardsHtml}
 
       <div class="guide-tabs">
-        ${[['ALL', 'Semua (110)'], ['WRONG', 'Perlu Evaluasi'], ['TWK', 'TWK'], ['TIU', 'TIU'], ['TKP', 'TKP']].map(([k, lbl]) => `
+        ${filterTabs.map(([k, lbl]) => `
           <button class="guide-tab ${f === k ? 'active' : ''}" data-rfilter="${k}">${lbl}</button>`).join('')}
       </div>
 
       <div>
         ${filtered.map(r => {
-          const cardCls = r.subtes === 'TKP' ? 'is-tkp' : (r.earned > 0 ? 'is-correct' : 'is-wrong');
+          const isWeighted = ['TKP', 'MANAJERIAL', 'SOSIOKULTURAL', 'WAWANCARA'].includes(r.subtes);
+          const maxPt = r.subtes === 'TKP' ? '5' : '4';
+          const cardCls = isWeighted ? 'is-tkp' : (r.earned > 0 ? 'is-correct' : 'is-wrong');
           return `
             <article class="review-card ${cardCls}">
               <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
@@ -1407,7 +1613,7 @@
                 <div>
                   <span class="badge ${r.earned > 0 ? 'badge-green' : 'badge-red'}">Skor: +${r.earned}</span>
                   <span class="badge badge-blue">Jawaban Anda: ${esc(r.chosen)}</span>
-                  <span class="badge badge-green">${r.subtes === 'TKP' ? 'Poin 5' : 'Kunci'}: ${esc(r.correctKey)}</span>
+                  <span class="badge badge-green">${isWeighted ? 'Poin ' + maxPt : 'Kunci'}: ${esc(r.correctKey)}</span>
                 </div>
               </div>
               <div style="white-space:pre-line;margin-bottom:10px;font-size:0.95rem;">${esc(r.text)}</div>
@@ -1420,7 +1626,7 @@
                     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 10px;border-radius:8px;background:${isK ? '#ecfdf5' : isC ? '#eff6ff' : '#f8fafc'};border:1px solid ${isK ? '#6ee7b7' : isC ? '#93c5fd' : '#e2e8f0'};">
                       <strong>${esc(o.key)}.</strong>
                       ${o.visual ? renderFiguralCellSVG(o.visual, 56) : `<span>${esc(o.text)}</span>`}
-                      ${r.subtes === 'TKP' ? `<span class="badge badge-slate">Bobot ${o.score}</span>` : ''}
+                      ${isWeighted ? `<span class="badge badge-slate">Bobot ${o.score}</span>` : ''}
                       ${isK ? `<span class="badge badge-green">Terbaik</span>` : ''}
                       ${isC ? `<span class="badge badge-blue">Pilihan Anda</span>` : ''}
                     </div>`;
@@ -1456,7 +1662,7 @@
       </div>`;
   }
 
-  function renderManagerUserRows(users) {
+function renderManagerUserRows(users) {
     const q = state.mgrSearch.toLowerCase();
     const filtered = users.filter(u => {
       const matchTxt = u.fullName.toLowerCase().includes(q) || u.username.toLowerCase().includes(q);
@@ -1468,7 +1674,13 @@
     }
     return filtered.map(u => `
       <tr>
-        <td><strong>${esc(u.fullName)}</strong><br/><span style="font-size:0.8rem;color:#64748b;">@${esc(u.username)}</span></td>
+        <td>
+          <strong>${esc(u.fullName)}</strong><br/>
+          <span style="font-size:0.8rem;color:#64748b;">@${esc(u.username)}</span>
+          <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">
+            ${(u.modules || ['CPNS']).map(m => `<span class="badge ${m === 'PPPK' ? 'badge-amber' : 'badge-blue'}">${m}</span>`).join('')}
+          </div>
+        </td>
         <td>
           ${u.menuStatus === 'APPROVED' ? '<span class="badge badge-green">TERBUKA</span>'
             : u.menuStatus === 'REQUESTED' ? '<span class="badge badge-amber">MENGAJUKAN</span>'
@@ -1481,6 +1693,7 @@
             ${u.menuStatus !== 'APPROVED'
               ? `<button class="btn btn-success btn-sm" data-set-menu="${esc(u.userId)}" data-status="APPROVED">Buka Menu</button>`
               : `<button class="btn btn-outline btn-sm" data-set-menu="${esc(u.userId)}" data-status="LOCKED">Kunci</button>`}
+            <button class="btn btn-outline btn-sm" data-edit-mod="${esc(u.userId)}" data-uname="${esc(u.fullName)}" data-umods="${esc((u.modules || ['CPNS']).join(','))}">Atur Modul</button>
             <button class="btn btn-warning btn-sm" data-reset-pw="${esc(u.userId)}" data-uname="${esc(u.fullName)}">Reset Password</button>
             <button class="btn btn-primary btn-sm" data-view-uhist="${esc(u.userId)}" data-uname="${esc(u.fullName)}">Riwayat</button>
           </div>
@@ -1494,8 +1707,11 @@
     if (!d) return `<div class="card-3d" style="text-align:center;padding:42px;color:#64748b;">Memuat data monitoring...</div>`;
 
     const sim = d.simConfig || getSim();
+    const pppk = d.pppkConfig || getPppk();
     const bankByYear = d.bankByYear || {};
+    const pppkBankByYear = d.pppkBankByYear || {};
     const yearsList = Object.keys(bankByYear).sort((a, b) => Number(b) - Number(a));
+    const pppkYearsList = Object.keys(pppkBankByYear).sort((a, b) => Number(b) - Number(a));
     const liveCount = (d.notifications && d.notifications.counts) ? d.notifications.counts.ongoing : 0;
 
     return `
@@ -1503,14 +1719,15 @@
         <div>
           <h2>Panel Monitoring & Pengelolaan Peserta</h2>
           <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;">
-            <span class="badge badge-blue">Simulasi Aktif: Tahun ${sim.tahun}</span>
-            <span class="badge badge-green">Bank Tahun ${sim.tahun}: ${(d.summary.activeYearBankCount || 0).toLocaleString('id-ID')} Soal</span>
-            <span class="badge badge-amber">Sedang Ujian: ${liveCount} Peserta</span>
+            <span class="badge badge-blue">CPNS ${sim.tahun}: ${(d.summary.activeYearBankCount || 0).toLocaleString('id-ID')} Soal</span>
+            <span class="badge badge-amber">PPPK ${pppk.tahun}: ${(d.summary.activeYearPppkBankCount || 0).toLocaleString('id-ID')} Soal</span>
+            <span class="badge badge-green">Sedang Ujian: ${liveCount} Peserta</span>
           </div>
         </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button id="btn-mgr-refresh" class="btn btn-outline btn-sm">Segarkan Data</button>
-          <button id="btn-dl-template" class="btn btn-outline btn-sm">Unduh Template Excel (.xlsx)</button>
+          <button id="btn-dl-template" class="btn btn-outline btn-sm">Template CPNS (.xlsx)</button>
+          <button id="btn-dl-template-pppk" class="btn btn-outline btn-sm">Template PPPK (.xlsx)</button>
           <button id="btn-open-import" class="btn btn-success btn-sm">Import Excel / Soal</button>
         </div>
       </div>
@@ -1525,7 +1742,7 @@
       <div class="guide-tabs">
         <button class="guide-tab ${state.mgrTab === 'peserta' ? 'active' : ''}" data-mtab="peserta">Kelola Peserta (${d.users.length})</button>
         <button class="guide-tab ${state.mgrTab === 'ujian' ? 'active' : ''}" data-mtab="ujian">Hasil Ujian Terbaru (${d.recentExams.length})</button>
-        <button class="guide-tab ${state.mgrTab === 'simulasi' ? 'active' : ''}" data-mtab="simulasi">Pengaturan Simulasi (${sim.tahun})</button>
+        <button class="guide-tab ${state.mgrTab === 'simulasi' ? 'active' : ''}" data-mtab="simulasi">Pengaturan Simulasi</button>
       </div>
 
       ${state.mgrTab === 'peserta' ? `
@@ -1541,7 +1758,7 @@
           </div>
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Peserta</th><th>Status Menu</th><th>Tes</th><th>Skor Terbaik</th><th>Aksi Pengelolaan</th></tr></thead>
+              <thead><tr><th>Peserta & Modul</th><th>Status Menu</th><th>Tes</th><th>Skor Terbaik</th><th>Aksi Pengelolaan</th></tr></thead>
               <tbody id="mgr-user-tbody">${renderManagerUserRows(d.users)}</tbody>
             </table>
           </div>
@@ -1550,13 +1767,13 @@
         <section class="card-3d">
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Waktu</th><th>Peserta</th><th>TWK</th><th>TIU</th><th>TKP</th><th>Total</th><th>Status</th><th>Aksi</th></tr></thead>
+              <thead><tr><th>Waktu & Modul</th><th>Peserta</th><th>TWK/Teknis</th><th>TIU/Mansos</th><th>TKP/Wawan</th><th>Total</th><th>Status</th><th>Aksi</th></tr></thead>
               <tbody>
                 ${d.recentExams.length === 0
                   ? `<tr><td colspan="8" style="text-align:center;color:#64748b;padding:24px;">Belum ada hasil ujian.</td></tr>`
                   : d.recentExams.map(ex => `
                     <tr>
-                      <td>${formatDateTime(ex.createdAt)}</td>
+                      <td><span class="badge ${ex.module === 'PPPK' ? 'badge-amber' : 'badge-blue'}" style="margin-right:5px;">${esc(ex.module || 'CPNS')}</span>${formatDateTime(ex.createdAt)}</td>
                       <td><strong>${esc(ex.fullName)}</strong><br/><span style="font-size:0.78rem;color:#64748b;">@${esc(ex.username)}</span></td>
                       <td>${ex.twkScore}</td><td>${ex.tiuScore}</td><td>${ex.tkpScore}</td>
                       <td><strong>${ex.totalScore}</strong></td>
@@ -1568,95 +1785,178 @@
           </div>
         </section>
       ` : `
-        <div class="grid-2" style="align-items:start;">
-          <section class="card-3d">
-            <h3 style="margin-bottom:6px;">Update Data Simulasi Global</h3>
-            <p style="font-size:0.86rem;color:#475569;margin-bottom:16px;">
-              Perubahan di sini otomatis memperbarui tahun ujian, sumber bank soal tahun terpilih, durasi, serta passing grade tiap subtes & keseluruhan untuk <strong>seluruh peserta</strong>.
-            </p>
-            <form id="form-sim-settings">
-              <div class="grid-2" style="gap:12px;">
-                <div class="form-group">
-                  <label for="sim-tahun">Tahun Simulasi Aktif</label>
-                  <input id="sim-tahun" class="input-control" type="number" min="2020" max="2050" value="${sim.tahun}" required />
+        <div class="guide-tabs" style="margin-bottom:16px;">
+          <button class="guide-tab ${state.mgrSimTab === 'CPNS' ? 'active' : ''}" data-msim="CPNS">Modul CPNS (Tahun ${sim.tahun})</button>
+          <button class="guide-tab ${state.mgrSimTab === 'PPPK' ? 'active' : ''}" data-msim="PPPK">Modul PPPK (Tahun ${pppk.tahun})</button>
+        </div>
+
+        ${state.mgrSimTab === 'CPNS' ? `
+          <div class="grid-2" style="align-items:start;">
+            <section class="card-3d">
+              <h3 style="margin-bottom:6px;">Update Data Simulasi CPNS Global</h3>
+              <p style="font-size:0.86rem;color:#475569;margin-bottom:16px;">
+                Perubahan otomatis memperbarui tahun ujian, bank soal CPNS tahun terpilih, durasi, serta passing grade tiap subtes & keseluruhan untuk <strong>seluruh peserta CPNS</strong>.
+              </p>
+              <form id="form-sim-settings">
+                <div class="grid-2" style="gap:12px;">
+                  <div class="form-group">
+                    <label for="sim-tahun">Tahun Simulasi CPNS</label>
+                    <input id="sim-tahun" class="input-control" type="number" min="2020" max="2050" value="${sim.tahun}" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="sim-durasi">Durasi Ujian (Menit)</label>
+                    <input id="sim-durasi" class="input-control" type="number" min="10" max="240" value="${sim.durasiMenit}" required />
+                  </div>
                 </div>
                 <div class="form-group">
-                  <label for="sim-durasi">Durasi Ujian (Menit)</label>
-                  <input id="sim-durasi" class="input-control" type="number" min="10" max="240" value="${sim.durasiMenit}" required />
+                  <label for="sim-regulasi">Dasar Regulasi / Keterangan CPNS</label>
+                  <input id="sim-regulasi" class="input-control" type="text" value="${esc(sim.regulasi)}" required />
                 </div>
+                <div class="grid-2" style="gap:12px;">
+                  <div class="form-group">
+                    <label for="sim-pg-twk">Passing Grade TWK (Maks 150)</label>
+                    <input id="sim-pg-twk" class="input-control" type="number" min="0" max="150" value="${sim.pgTwk}" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="sim-pg-tiu">Passing Grade TIU (Maks 175)</label>
+                    <input id="sim-pg-tiu" class="input-control" type="number" min="0" max="175" value="${sim.pgTiu}" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="sim-pg-tkp">Passing Grade TKP (Maks 225)</label>
+                    <input id="sim-pg-tkp" class="input-control" type="number" min="0" max="225" value="${sim.pgTkp}" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="sim-pg-total">Passing Grade Total (Maks 550)</label>
+                    <input id="sim-pg-total" class="input-control" type="number" min="0" max="550" value="${sim.pgTotal}" required />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="sim-bank-mode">Mode Pengambilan Bank Soal Tahun ${sim.tahun}</label>
+                  <select id="sim-bank-mode" class="input-control">
+                    <option value="CAMPURAN" ${sim.bankMode === 'CAMPURAN' ? 'selected' : ''}>Campuran (Prioritas Bank Import Tahun Aktif + Mesin Soal Bawaan)</option>
+                    <option value="KHUSUS_IMPORT" ${sim.bankMode === 'KHUSUS_IMPORT' ? 'selected' : ''}>Khusus Bank Soal Import Tahun Aktif (Lengkapi otomatis jika kurang)</option>
+                  </select>
+                </div>
+                <button type="submit" id="btn-save-sim" class="btn btn-primary btn-block">Simpan & Terapkan Modul CPNS</button>
+              </form>
+            </section>
+
+            <section class="card-3d">
+              <div class="section-head" style="margin-bottom:12px;">
+                <h3>Bank Soal CPNS per Tahun</h3>
+                <button id="btn-import-active-yr" class="btn btn-success btn-sm">Import CPNS ${sim.tahun}</button>
               </div>
-
-              <div class="form-group">
-                <label for="sim-regulasi">Dasar Regulasi / Keterangan Simulasi</label>
-                <input id="sim-regulasi" class="input-control" type="text" value="${esc(sim.regulasi)}" required />
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Tahun</th><th>TWK</th><th>TIU</th><th>TKP</th><th>Total</th><th>Aksi</th></tr></thead>
+                  <tbody>
+                    ${yearsList.length === 0
+                      ? `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px;">Belum ada bank soal CPNS import. Sistem tetap berjalan dengan 50.000+ variasi lokal.</td></tr>`
+                      : yearsList.map(yr => {
+                          const row = bankByYear[yr];
+                          const isActive = Number(yr) === Number(sim.tahun);
+                          return `
+                            <tr>
+                              <td><strong>${esc(yr)}</strong> ${isActive ? '<span class="badge badge-green">Aktif</span>' : ''}</td>
+                              <td>${row.TWK}</td><td>${row.TIU}</td><td>${row.TKP}</td>
+                              <td><strong>${row.total}</strong></td>
+                              <td>
+                                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                                  <button class="btn btn-outline btn-sm" data-import-yr="${esc(yr)}">+ Import</button>
+                                  <button class="btn btn-danger btn-sm" data-clear-yr="${esc(yr)}">Hapus</button>
+                                </div>
+                              </td>
+                            </tr>`;
+                        }).join('')}
+                  </tbody>
+                </table>
               </div>
+            </section>
+          </div>
+        ` : `
+          <div class="grid-2" style="align-items:start;">
+            <section class="card-3d">
+              <h3 style="margin-bottom:6px;">Update Data Simulasi PPPK Global</h3>
+              <p style="font-size:0.86rem;color:#475569;margin-bottom:16px;">
+                Seluruh soal PPPK diambil 100% dari sheet <strong>BankSoalPPPK</strong> sesuai tahun aktif di bawah ini.
+              </p>
+              <form id="form-pppk-settings">
+                <div class="grid-2" style="gap:12px;">
+                  <div class="form-group">
+                    <label for="pppk-tahun">Tahun Simulasi PPPK</label>
+                    <input id="pppk-tahun" class="input-control" type="number" min="2020" max="2050" value="${pppk.tahun}" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="pppk-durasi">Durasi Ujian (Menit)</label>
+                    <input id="pppk-durasi" class="input-control" type="number" min="10" max="240" value="${pppk.durasiMenit}" required />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="pppk-regulasi">Dasar Regulasi / Keterangan PPPK</label>
+                  <input id="pppk-regulasi" class="input-control" type="text" value="${esc(pppk.regulasi)}" required />
+                </div>
+                <div class="form-group">
+                  <label for="pppk-mode">Sistem Penilaian Kelulusan PPPK</label>
+                  <select id="pppk-mode" class="input-control">
+                    <option value="RANKING" ${pppk.bankMode === 'RANKING' ? 'selected' : ''}>Sistem Peringkat Terbaik (Tanpa Passing Grade Mutlak)</option>
+                    <option value="PASSING_GRADE" ${pppk.bankMode === 'PASSING_GRADE' ? 'selected' : ''}>Gunakan Passing Grade Subtes & Total</option>
+                  </select>
+                </div>
+                <div class="grid-2" style="gap:12px;">
+                  <div class="form-group">
+                    <label for="pppk-pg-teknis">PG Teknis (Maks 450)</label>
+                    <input id="pppk-pg-teknis" class="input-control" type="number" min="0" max="450" value="${pppk.pgTeknis}" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="pppk-pg-mansos">PG Manajerial+Soskul (Maks 180)</label>
+                    <input id="pppk-pg-mansos" class="input-control" type="number" min="0" max="180" value="${pppk.pgMansos}" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="pppk-pg-wawan">PG Wawancara (Maks 40)</label>
+                    <input id="pppk-pg-wawan" class="input-control" type="number" min="0" max="40" value="${pppk.pgWawancara}" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="pppk-pg-total">PG Total PPPK (Maks 670)</label>
+                    <input id="pppk-pg-total" class="input-control" type="number" min="0" max="670" value="${pppk.pgTotal}" required />
+                  </div>
+                </div>
+                <button type="submit" id="btn-save-pppk" class="btn btn-warning btn-block">Simpan & Terapkan Modul PPPK</button>
+              </form>
+            </section>
 
-              <div class="grid-2" style="gap:12px;">
-                <div class="form-group">
-                  <label for="sim-pg-twk">Passing Grade TWK (Maks 150)</label>
-                  <input id="sim-pg-twk" class="input-control" type="number" min="0" max="150" value="${sim.pgTwk}" required />
-                </div>
-                <div class="form-group">
-                  <label for="sim-pg-tiu">Passing Grade TIU (Maks 175)</label>
-                  <input id="sim-pg-tiu" class="input-control" type="number" min="0" max="175" value="${sim.pgTiu}" required />
-                </div>
-                <div class="form-group">
-                  <label for="sim-pg-tkp">Passing Grade TKP (Maks 225)</label>
-                  <input id="sim-pg-tkp" class="input-control" type="number" min="0" max="225" value="${sim.pgTkp}" required />
-                </div>
-                <div class="form-group">
-                  <label for="sim-pg-total">Passing Grade Keseluruhan (Maks 550)</label>
-                  <input id="sim-pg-total" class="input-control" type="number" min="0" max="550" value="${sim.pgTotal}" required />
-                </div>
+            <section class="card-3d">
+              <div class="section-head" style="margin-bottom:12px;">
+                <h3>Bank Soal PPPK per Tahun</h3>
+                <button id="btn-import-active-pppk-yr" class="btn btn-success btn-sm">Import PPPK ${pppk.tahun}</button>
               </div>
-
-              <div class="form-group">
-                <label for="sim-bank-mode">Mode Pengambilan Bank Soal Tahun ${sim.tahun}</label>
-                <select id="sim-bank-mode" class="input-control">
-                  <option value="CAMPURAN" ${sim.bankMode === 'CAMPURAN' ? 'selected' : ''}>Campuran (Prioritas Bank Import Tahun Aktif + Mesin Soal Bawaan)</option>
-                  <option value="KHUSUS_IMPORT" ${sim.bankMode === 'KHUSUS_IMPORT' ? 'selected' : ''}>Khusus Bank Soal Import Tahun Aktif (Lengkapi otomatis hanya jika kurang)</option>
-                </select>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Tahun</th><th>Teknis</th><th>Manaj</th><th>Soskul</th><th>Wawan</th><th>Total</th><th>Aksi</th></tr></thead>
+                  <tbody>
+                    ${pppkYearsList.length === 0
+                      ? `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:20px;">Belum ada bank soal PPPK. Klik "Template PPPK (.xlsx)" lalu import soal PPPK di sini.</td></tr>`
+                      : pppkYearsList.map(yr => {
+                          const row = pppkBankByYear[yr];
+                          const isActive = Number(yr) === Number(pppk.tahun);
+                          return `
+                            <tr>
+                              <td><strong>${esc(yr)}</strong> ${isActive ? '<span class="badge badge-green">Aktif</span>' : ''}</td>
+                              <td>${row.TEKNIS}</td><td>${row.MANAJERIAL}</td><td>${row.SOSIOKULTURAL}</td><td>${row.WAWANCARA}</td>
+                              <td><strong>${row.total}</strong></td>
+                              <td>
+                                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                                  <button class="btn btn-outline btn-sm" data-import-pppk-yr="${esc(yr)}">+ Import</button>
+                                  <button class="btn btn-danger btn-sm" data-clear-pppk-yr="${esc(yr)}">Hapus</button>
+                                </div>
+                              </td>
+                            </tr>`;
+                        }).join('')}
+                  </tbody>
+                </table>
               </div>
-
-              <button type="submit" id="btn-save-sim" class="btn btn-primary btn-block">Simpan & Terapkan ke Seluruh Peserta</button>
-            </form>
-          </section>
-
-          <section class="card-3d">
-            <div class="section-head" style="margin-bottom:12px;">
-              <h3>Bank Soal per Tahun</h3>
-              <button id="btn-import-active-yr" class="btn btn-success btn-sm">Import Soal Tahun ${sim.tahun}</button>
-            </div>
-            <p style="font-size:0.86rem;color:#475569;margin-bottom:14px;">
-              Saat peserta memulai simulasi, sistem otomatis mengambil bank soal milik <strong>Tahun ${sim.tahun}</strong>. Anda dapat mengimport bank soal untuk tahun baru kapan saja.
-            </p>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead><tr><th>Tahun</th><th>TWK</th><th>TIU</th><th>TKP</th><th>Total</th><th>Aksi</th></tr></thead>
-                <tbody>
-                  ${yearsList.length === 0
-                    ? `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px;">Belum ada bank soal import. Sistem tetap berjalan dengan 50.000+ variasi soal bawaan.</td></tr>`
-                    : yearsList.map(yr => {
-                        const row = bankByYear[yr];
-                        const isActive = Number(yr) === Number(sim.tahun);
-                        return `
-                          <tr>
-                            <td><strong>${esc(yr)}</strong> ${isActive ? '<span class="badge badge-green">Aktif</span>' : ''}</td>
-                            <td>${row.TWK}</td><td>${row.TIU}</td><td>${row.TKP}</td>
-                            <td><strong>${row.total}</strong></td>
-                            <td>
-                              <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                                <button class="btn btn-outline btn-sm" data-import-yr="${esc(yr)}">+ Import</button>
-                                <button class="btn btn-danger btn-sm" data-clear-yr="${esc(yr)}">Hapus</button>
-                              </div>
-                            </td>
-                          </tr>`;
-                      }).join('')}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </div>`}`;
+            </section>
+          </div>
+        `}`}`;
   }
   // ==========================================================================
   // PAGE EVENTS
@@ -1689,16 +1989,30 @@
       });
     }
 
+document.querySelectorAll('[data-simmod]').forEach(b => {
+      b.addEventListener('click', () => { state.activeModule = b.getAttribute('data-simmod'); render(); });
+    });
+
+    document.getElementById('sel-pppk-jabatan')?.addEventListener('change', (e) => {
+      state.selectedPppkJabatan = e.target.value;
+      render();
+    });
+
     document.getElementById('btn-start-exam')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
+      const mod = syncActiveModule();
       btn.disabled = true;
-   btn.textContent = `Menyiapkan 110 soal acak ${getSim().tahun}...`;
-   try {
-     const res = await apiCall('startExam');
-     if (!res.ok) throw new Error(res.error || 'Gagal memulai simulasi.');
-     if (res.simConfig) applySimConfig(res.simConfig);
+      btn.textContent = mod === 'PPPK'
+        ? `Menyiapkan soal PPPK ${getPppk().tahun}...`
+        : `Menyiapkan 110 soal acak CPNS ${getSim().tahun}...`;
+      try {
+        const res = await apiCall('startExam', { module: mod, jabatan: state.selectedPppkJabatan });
+        if (!res.ok) throw new Error(res.error || 'Gagal memulai simulasi.');
+        applySimConfig(res.simConfig, res.pppkConfig);
         state.exam = {
           examId: res.examId,
+          module: res.module || mod,
+          meta: res.meta || {},
           durationSec: res.durationSec,
           startedAt: res.startedAt,
           clientStartedMs: Date.now(),
@@ -1713,7 +2027,7 @@
       } catch (err) {
         toast(err.message, 'err');
         btn.disabled = false;
-        btn.textContent = 'Mulai Ujian CAT Sekarang';
+        render();
       }
     });
 
@@ -1765,6 +2079,9 @@
       document.querySelectorAll('[data-mtab]').forEach(b => {
         b.addEventListener('click', () => { state.mgrTab = b.getAttribute('data-mtab'); render(); });
       });
+      document.querySelectorAll('[data-msim]').forEach(b => {
+        b.addEventListener('click', () => { state.mgrSimTab = b.getAttribute('data-msim'); render(); });
+      });
 
       const updateMgrTable = () => {
         const tb = document.getElementById('mgr-user-tbody');
@@ -1781,7 +2098,6 @@
         updateMgrTable();
       });
 
-      // Delegasi klik aksi tabel peserta agar tetap aktif setelah filter/cari
       document.getElementById('mgr-user-tbody')?.addEventListener('click', async (e) => {
         const menuBtn = e.target.closest('[data-set-menu]');
         if (menuBtn) {
@@ -1798,6 +2114,48 @@
             toast(err.message, 'err');
             menuBtn.disabled = false;
           }
+          return;
+        }
+
+        const modBtn = e.target.closest('[data-edit-mod]');
+        if (modBtn) {
+          const targetUserId = modBtn.getAttribute('data-edit-mod');
+          const uname = modBtn.getAttribute('data-uname');
+          const curMods = String(modBtn.getAttribute('data-umods') || 'CPNS').split(',');
+          showModal(`
+            <h3 style="margin-bottom:8px;">Atur Modul Peserta</h3>
+            <p style="color:#475569;margin-bottom:14px;">Pilih modul yang dapat diakses oleh <strong>${esc(uname)}</strong>:</p>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px;">
+              <label style="display:flex;align-items:center;gap:8px;padding:12px;border:1.5px solid #cbd5e1;border-radius:12px;cursor:pointer;font-weight:700;">
+                <input type="checkbox" id="m-mod-cpns" ${curMods.includes('CPNS') ? 'checked' : ''} /> Modul CPNS
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;padding:12px;border:1.5px solid #cbd5e1;border-radius:12px;cursor:pointer;font-weight:700;">
+                <input type="checkbox" id="m-mod-pppk" ${curMods.includes('PPPK') ? 'checked' : ''} /> Modul PPPK
+              </label>
+            </div>
+            <div style="display:flex;gap:10px;justify-content:flex-end;">
+              <button id="m-mod-cancel" class="btn btn-outline">Batal</button>
+              <button id="m-mod-save" class="btn btn-primary">Simpan Modul</button>
+            </div>
+          `);
+          document.getElementById('m-mod-cancel')?.addEventListener('click', closeModal);
+          document.getElementById('m-mod-save')?.addEventListener('click', async (ev) => {
+            const mods = [];
+            if (document.getElementById('m-mod-cpns')?.checked) mods.push('CPNS');
+            if (document.getElementById('m-mod-pppk')?.checked) mods.push('PPPK');
+            if (!mods.length) { toast('Pilih minimal satu modul.', 'err'); return; }
+            ev.currentTarget.disabled = true;
+            try {
+              const res = await apiCall('adminSetUserModules', { targetUserId, modules: mods });
+              if (!res.ok) throw new Error(res.error);
+              toast(res.message, 'ok');
+              closeModal();
+              await loadManagerOverview();
+            } catch (err) {
+              toast(err.message, 'err');
+              ev.currentTarget.disabled = false;
+            }
+          });
           return;
         }
 
@@ -1838,23 +2196,47 @@
       document.querySelectorAll('[data-mgr-detail]').forEach(btn => {
         btn.addEventListener('click', () => openHistoryDetail(btn.getAttribute('data-mgr-detail'), true));
       });
+
       document.getElementById('btn-dl-template')?.addEventListener('click', downloadCsvTemplate);
-      document.getElementById('btn-open-import')?.addEventListener('click', openImportSoalModal);
-      document.getElementById('btn-import-active-yr')?.addEventListener('click', () => {
-        openImportSoalModal(getSim().tahun);
+      document.getElementById('btn-dl-template-pppk')?.addEventListener('click', downloadPppkExcelTemplate);
+      document.getElementById('btn-open-import')?.addEventListener('click', () => {
+        const mod = state.mgrTab === 'simulasi' ? state.mgrSimTab : 'CPNS';
+        openImportSoalModal(mod === 'PPPK' ? getPppk().tahun : getSim().tahun, mod);
       });
+      document.getElementById('btn-import-active-yr')?.addEventListener('click', () => openImportSoalModal(getSim().tahun, 'CPNS'));
+      document.getElementById('btn-import-active-pppk-yr')?.addEventListener('click', () => openImportSoalModal(getPppk().tahun, 'PPPK'));
 
       document.querySelectorAll('[data-import-yr]').forEach(b => {
-        b.addEventListener('click', () => openImportSoalModal(b.getAttribute('data-import-yr')));
+        b.addEventListener('click', () => openImportSoalModal(b.getAttribute('data-import-yr'), 'CPNS'));
+      });
+      document.querySelectorAll('[data-import-pppk-yr]').forEach(b => {
+        b.addEventListener('click', () => openImportSoalModal(b.getAttribute('data-import-pppk-yr'), 'PPPK'));
       });
 
       document.querySelectorAll('[data-clear-yr]').forEach(b => {
         b.addEventListener('click', async () => {
           const yr = b.getAttribute('data-clear-yr');
-          if (!confirm(`Hapus seluruh bank soal import untuk Tahun ${yr}?`)) return;
+          if (!confirm(`Hapus seluruh bank soal CPNS import Tahun ${yr}?`)) return;
           b.disabled = true;
           try {
-            const res = await apiCall('adminClearBankSoal', { targetYear: yr });
+            const res = await apiCall('adminClearBankSoal', { module: 'CPNS', targetYear: yr });
+            if (!res.ok) throw new Error(res.error);
+            toast(res.message, 'ok');
+            await loadManagerOverview();
+          } catch (err) {
+            toast(err.message, 'err');
+            b.disabled = false;
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-clear-pppk-yr]').forEach(b => {
+        b.addEventListener('click', async () => {
+          const yr = b.getAttribute('data-clear-pppk-yr');
+          if (!confirm(`Hapus seluruh bank soal PPPK Tahun ${yr}?`)) return;
+          b.disabled = true;
+          try {
+            const res = await apiCall('adminClearBankSoal', { module: 'PPPK', targetYear: yr });
             if (!res.ok) throw new Error(res.error);
             toast(res.message, 'ok');
             await loadManagerOverview();
@@ -1869,6 +2251,7 @@
         e.preventDefault();
         const btn = document.getElementById('btn-save-sim');
         const payload = {
+          module: 'CPNS',
           tahun: Number(document.getElementById('sim-tahun').value),
           durasiMenit: Number(document.getElementById('sim-durasi').value),
           regulasi: document.getElementById('sim-regulasi').value.trim(),
@@ -1878,25 +2261,52 @@
           pgTotal: Number(document.getElementById('sim-pg-total').value),
           bankMode: document.getElementById('sim-bank-mode').value
         };
-
         btn.disabled = true;
         btn.textContent = 'Menyimpan & menerapkan...';
         try {
           const res = await apiCall('adminUpdateSimulasi', payload);
-          if (!res.ok) throw new Error(res.error || 'Gagal memperbarui pengaturan simulasi.');
-          if (res.simConfig) applySimConfig(res.simConfig);
+          if (!res.ok) throw new Error(res.error || 'Gagal memperbarui pengaturan CPNS.');
+          applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta);
           document.title = getRouteTitle(state.route);
           toast(res.message, 'ok');
           await loadManagerOverview();
         } catch (err) {
           toast(err.message, 'err');
           btn.disabled = false;
-          btn.textContent = 'Simpan & Terapkan ke Seluruh Peserta';
+          btn.textContent = 'Simpan & Terapkan Modul CPNS';
+        }
+      });
+
+      document.getElementById('form-pppk-settings')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('btn-save-pppk');
+        const payload = {
+          module: 'PPPK',
+          tahun: Number(document.getElementById('pppk-tahun').value),
+          durasiMenit: Number(document.getElementById('pppk-durasi').value),
+          regulasi: document.getElementById('pppk-regulasi').value.trim(),
+          bankMode: document.getElementById('pppk-mode').value,
+          pgTeknis: Number(document.getElementById('pppk-pg-teknis').value),
+          pgMansos: Number(document.getElementById('pppk-pg-mansos').value),
+          pgWawancara: Number(document.getElementById('pppk-pg-wawan').value),
+          pgTotal: Number(document.getElementById('pppk-pg-total').value)
+        };
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan & menerapkan...';
+        try {
+          const res = await apiCall('adminUpdateSimulasi', payload);
+          if (!res.ok) throw new Error(res.error || 'Gagal memperbarui pengaturan PPPK.');
+          applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta);
+          toast(res.message, 'ok');
+          await loadManagerOverview();
+        } catch (err) {
+          toast(err.message, 'err');
+          btn.disabled = false;
+          btn.textContent = 'Simpan & Terapkan Modul PPPK';
         }
       });
     }
   }
-
   // ==========================================================================
   // DATA LOADERS & MODAL
   // ==========================================================================
@@ -1941,7 +2351,7 @@
       const res = await apiCall('adminGetOverview');
       if (!res.ok) throw new Error(res.error || 'Gagal memuat monitoring.');
       state.mgrData = res;
-      if (res.simConfig) applySimConfig(res.simConfig);
+      applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta);
       if (res.notifications) state.adminNotif = res.notifications;
       if (state.route === '/manajemen' || state.route === '/beranda') render();
     } catch (err) {
@@ -1958,7 +2368,7 @@
       const res = await apiCall('adminGetNotifications');
       if (!res || !res.ok || !res.notifications) return;
 
-      if (res.simConfig) applySimConfig(res.simConfig);
+      applySimConfig(res.simConfig, res.pppkConfig);
       const notif = res.notifications;
       const isFirstSnapshot = state.knownOngoingIds.size === 0 && state.knownFinishedIds.size === 0 && !state.adminLoginAlerted;
 
@@ -2036,11 +2446,11 @@
           ? `<p style="color:#64748b;padding:16px 0;">Peserta ini belum menyelesaikan simulasi.</p>`
           : `<div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th>Waktu</th><th>TWK</th><th>TIU</th><th>TKP</th><th>Total</th><th>Status</th><th></th></tr></thead>
+                <thead><tr><th>Waktu & Modul</th><th>TWK/Teknis</th><th>TIU/Mansos</th><th>TKP/Wawan</th><th>Total</th><th>Status</th><th></th></tr></thead>
                 <tbody>
                   ${list.map(x => `
                     <tr>
-                      <td>${formatDateTime(x.createdAt)}</td>
+                      <td><span class="badge ${x.module === 'PPPK' ? 'badge-amber' : 'badge-blue'}" style="margin-right:5px;">${esc(x.module || 'CPNS')}</span>${formatDateTime(x.createdAt)}</td>
                       <td>${x.twkScore}</td><td>${x.tiuScore}</td><td>${x.tkpScore}</td>
                       <td><strong>${x.totalScore}</strong></td>
                       <td><span class="badge ${x.passed ? 'badge-green' : 'badge-red'}">${x.passed ? 'LULUS' : 'BELUM'}</span></td>
@@ -2180,9 +2590,105 @@
     toast('Template Excel (.xlsx) rapi berhasil diunduh.', 'ok');
   }
 
+function downloadPppkExcelTemplate() {
+    if (!window.XLSX) {
+      toast('Pustaka Excel belum termuat. Silakan refresh halaman.', 'err');
+      return;
+    }
+
+    const headerPppk = [
+      'Kompetensi',
+      'Jabatan',
+      'Pertanyaan',
+      'Pilihan A',
+      'Pilihan B',
+      'Pilihan C',
+      'Pilihan D',
+      'Pilihan E',
+      'Kunci / Bobot',
+      'Pembahasan'
+    ];
+
+    const contohPppk = [
+      [
+        'TEKNIS',
+        'Pranata Komputer',
+        'Dalam pengamanan aplikasi web layanan publik berbasis HTTPS, mekanisme terbaik untuk mencegah pencurian sesi melalui skrip lintas situs (XSS) pada cookie adalah ...',
+        'Mengaktifkan atribut HttpOnly, Secure, dan SameSite pada cookie sesi',
+        'Menyimpan token sesi dalam teks biasa pada parameter URL',
+        'Menonaktifkan enkripsi TLS agar waktu muat halaman lebih cepat',
+        'Menampilkan kode sesi di halaman beranda pengguna',
+        'Menggunakan cookie tanpa batas waktu kedaluwarsa',
+        'A',
+        'Atribut HttpOnly mencegah akses JavaScript ke cookie, Secure mewajibkan HTTPS, dan SameSite mengurangi risiko CSRF.'
+      ],
+      [
+        'MANAJERIAL',
+        'UMUM',
+        'Tim lintas bidang yang Anda pimpin mengalami keterlambatan penyelesaian target triwulan akibat perbedaan metode kerja antaranggota. Langkah manajerial paling tepat adalah ...',
+        'Memfasilitasi rapat evaluasi terbuka untuk memetakan kendala, menyepakati standar kerja bersama, dan memantau progres berkala.',
+        'Menegur anggota yang paling lambat lalu membagi ulang seluruh tugas secara sepihak.',
+        'Membiarkan tim mencari solusi sendiri hingga mendekati batas akhir pengumpulan.',
+        'Melaporkan kegagalan tim kepada pimpinan tanpa menawarkan rencana perbaikan.',
+        '',
+        '4,3,2,1',
+        'Kompetensi Manajerial poin 4 berfokus pada solusi kolaboratif, standar kerja jelas, dan pemantauan terukur.'
+      ],
+      [
+        'SOSIOKULTURAL',
+        'UMUM',
+        'Di wilayah penugasan baru dengan latar belakang adat beragam, terjadi salah paham komunikasi antara petugas loket dan tokoh masyarakat setempat. Sikap Anda adalah ...',
+        'Mendengarkan kedua pihak dengan empati, menjembatani komunikasi secara inklusif, dan mendorong pendekatan layanan yang menghormati kearifan lokal.',
+        'Menjelaskan peraturan tertulis kantor tanpa mendengarkan keluhan tokoh masyarakat.',
+        'Meminta petugas loket menghindari pertemuan langsung dengan warga setempat.',
+        'Menyalahkan warga karena dianggap tidak memahami prosedur birokrasi modern.',
+        '',
+        '4,3,2,1',
+        'Kompetensi Sosial Kultural poin 4 menekankan empati, mediasi inklusif, dan peran ASN sebagai perekat bangsa.'
+      ],
+      [
+        'WAWANCARA',
+        'UMUM',
+        'Seorang rekan kerja mengajak Anda memanipulasi daftar hadir lembur agar mendapatkan tambahan tunjangan saat akhir tahun. Jawaban paling berintegritas adalah ...',
+        'Menolak tegas dengan santun serta mengingatkan bahwa kejujuran dan kepatuhan aturan adalah komitmen utama integritas ASN.',
+        'Menolak untuk diri sendiri namun membiarkan rekan tersebut melakukannya.',
+        'Menyetujui sekali saja asalkan pimpinan tidak mengetahuinya.',
+        'Ikut menandatangani daftar hadir fiktif demi menjaga solidaritas tim.',
+        '',
+        '4,3,2,1',
+        'Wawancara berbasis CAT menilai integritas dan moralitas; poin 4 tegas menolak penyimpangan sekaligus menjaga etika organisasi.'
+      ]
+    ];
+
+    const panduanPppk = [
+      ['PANDUAN PENGISIAN TEMPLATE BANK SOAL PPPK', ''],
+      ['Kolom', 'Aturan Pengisian'],
+      ['Kompetensi', 'Wajib diisi salah satu: TEKNIS, MANAJERIAL, SOSIOKULTURAL, atau WAWANCARA.'],
+      ['Jabatan', 'Untuk TEKNIS: isi nama jabatan (misal: UMUM, Guru, Perawat, Pranata Komputer). Untuk MANAJERIAL/SOSIOKULTURAL/WAWANCARA: isi UMUM.'],
+      ['Pilihan A s.d. E', 'TEKNIS: isi 4 atau 5 pilihan (A–D atau A–E). MANAJERIAL/SOSIOKULTURAL/WAWANCARA: isi tepat 4 pilihan (A–D) dan kosongkan Pilihan E.'],
+      ['Kunci / Bobot', 'TEKNIS: huruf kunci A–E. MANAJERIAL/SOSIOKULTURAL/WAWANCARA: 4 angka bobot 1 sampai 4 tanpa kembar (contoh: 4,3,2,1).'],
+      ['Pembahasan', 'Penjelasan jawaban untuk bahan belajar peserta pada menu Riwayat & Pembahasan.']
+    ];
+
+    const wb = window.XLSX.utils.book_new();
+    const ws = window.XLSX.utils.aoa_to_sheet([headerPppk].concat(contohPppk));
+    ws['!cols'] = [{ wch: 16 }, { wch: 24 }, { wch: 62 }, { wch: 36 }, { wch: 36 }, { wch: 36 }, { wch: 36 }, { wch: 34 }, { wch: 16 }, { wch: 52 }];
+    ws['!autofilter'] = { ref: 'A1:J1' };
+    window.XLSX.utils.book_append_sheet(wb, ws, 'Template_Soal');
+
+    const wsG = window.XLSX.utils.aoa_to_sheet(panduanPppk);
+    wsG['!cols'] = [{ wch: 26 }, { wch: 90 }];
+    window.XLSX.utils.book_append_sheet(wb, wsG, 'Panduan_Pengisian');
+
+    window.XLSX.writeFile(wb, `Template-Bank-Soal-PPPK-${getPppk().tahun}.xlsx`);
+    toast('Template Excel PPPK (.xlsx) berhasil diunduh.', 'ok');
+  }
+
   function mapExcelHeaderName(rawHeader) {
     const h = String(rawHeader || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     if (!h) return '';
+    if (h === 'kompetensi') return 'kompetensi';
+    if (h === 'jabatan' || h === 'formasi') return 'jabatan';
     if (h === 'subtes' || h === 'jenistes' || h === 'kategori' || h === 'tes') return 'subtes';
     if (h === 'submateri' || h === 'materi' || h === 'topik' || h === 'aspek') return 'submateri';
     if (h === 'pertanyaan' || h === 'soal' || h === 'tekssoal') return 'pertanyaan';
@@ -2301,11 +2807,66 @@
     return { item };
   }
 
-  function convertMatrixToResult(matrix) {
+  function normalizeImportedPppkRecord(raw) {
+    const rawK = String(raw.kompetensi || raw.subtes || '').toLowerCase().trim();
+    const komp = rawK.includes('manaj') ? 'MANAJERIAL'
+      : (rawK.includes('sosio') || rawK.includes('sosial') || rawK.includes('kultural')) ? 'SOSIOKULTURAL'
+      : rawK.includes('wawan') ? 'WAWANCARA'
+      : rawK.includes('teknis') ? 'TEKNIS' : '';
+    if (!komp) return { error: 'Kolom Kompetensi harus TEKNIS, MANAJERIAL, SOSIOKULTURAL, atau WAWANCARA' };
+
+    const pertanyaan = String(raw.pertanyaan || '').trim();
+    if (pertanyaan.length < 15) return { error: 'Pertanyaan terlalu pendek (<15 karakter)' };
+
+    const opsiAll = Array.isArray(raw.opsi)
+      ? raw.opsi.map(x => String(x === undefined || x === null ? '' : x).trim())
+      : [raw.opsi_a, raw.opsi_b, raw.opsi_c, raw.opsi_d, raw.opsi_e].map(x => String(x === undefined || x === null ? '' : x).trim());
+    const opsi = opsiAll.filter(Boolean);
+
+    const item = {
+      kompetensi: komp,
+      jabatan: komp === 'TEKNIS' ? (String(raw.jabatan || raw.submateri || 'UMUM').trim() || 'UMUM') : 'UMUM',
+      pertanyaan,
+      opsi,
+      pembahasan: String(raw.pembahasan || '').trim()
+    };
+
+    if (komp === 'TEKNIS') {
+      if (opsi.length < 4 || opsi.length > 5) return { error: 'Soal TEKNIS harus memiliki 4 atau 5 pilihan jawaban' };
+      let idx = raw.kunci_index;
+      if (idx === undefined || idx === null || idx === '') {
+        const cleaned = String(raw.kunci_atau_bobot || raw.kunci || '').toUpperCase().replace(/^(PILIHAN|OPSI|JAWABAN)\s*/i, '').trim();
+        const m = cleaned.match(/[A-E]/);
+        const map = { A: 0, B: 1, C: 2, D: 3, E: 4 };
+        idx = m ? map[m[0]] : Number(cleaned);
+      }
+      idx = Number(idx);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= opsi.length) return { error: 'Kunci TEKNIS harus huruf A–E sesuai jumlah opsi' };
+      item.kunci_index = idx;
+    } else {
+      if (opsi.length !== 4) return { error: `Soal ${komp} harus tepat 4 pilihan (A–D), kosongkan Pilihan E` };
+      let w = raw.bobot;
+      if (!Array.isArray(w)) {
+        const s = String(raw.kunci_atau_bobot || '').trim();
+        if (/^[1-4]{4}$/.test(s)) w = s.split('').map(Number);
+        else w = s.split(/[|;,/\-\s]+/).filter(Boolean).map(Number);
+      }
+      if (!Array.isArray(w) || w.length !== 4) return { error: `Bobot ${komp} harus 4 angka (misal 4,3,2,1)` };
+      const sorted = w.slice().sort((a, b) => a - b);
+      if (sorted[0] !== 1 || sorted[1] !== 2 || sorted[2] !== 3 || sorted[3] !== 4) {
+        return { error: `Bobot ${komp} wajib memuat angka 1 sampai 4 tanpa kembar` };
+      }
+      item.bobot = w.map(Number);
+    }
+    return { item };
+  }
+
+  function convertMatrixToResult(matrix, targetMod) {
     if (!matrix || matrix.length < 2) return { valid: [], invalidRows: [] };
     const headers = matrix[0].map(mapExcelHeaderName);
     const valid = [];
     const invalidRows = [];
+    const normFn = targetMod === 'PPPK' ? normalizeImportedPppkRecord : normalizeImportedRecord;
 
     for (let i = 1; i < matrix.length; i++) {
       const rowArr = matrix[i];
@@ -2316,28 +2877,28 @@
         if (h) obj[h] = rowArr[idx] !== undefined && rowArr[idx] !== null ? rowArr[idx] : '';
       });
 
-      const res = normalizeImportedRecord(obj);
+      const res = normFn(obj);
       if (res.item) valid.push(res.item);
       else invalidRows.push({ rowNum: i + 1, reason: res.error });
     }
     return { valid, invalidRows };
   }
 
-  function parseExcelArrayBuffer(arrayBuffer) {
+  function parseExcelArrayBuffer(arrayBuffer, targetMod) {
     if (!window.XLSX) throw new Error('Pustaka Excel belum termuat. Silakan refresh halaman.');
     const wb = window.XLSX.read(arrayBuffer, { type: 'array' });
-    // Pilih otomatis sheet Template_Soal atau sheet pertama yang bukan panduan
     const sheetName = wb.SheetNames.find(n => n.toLowerCase() === 'template_soal')
-      || wb.SheetNames.find(n => !n.toLowerCase().includes('panduan') && !n.toLowerCase().includes('petunjuk'))
+      || wb.SheetNames.find(n => !n.toLowerCase().includes('panduan') && !n.toLowerCase().includes('petunjuk') && !n.toLowerCase().includes('ringkasan'))
       || wb.SheetNames[0];
     const ws = wb.Sheets[sheetName];
     const matrix = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-    return convertMatrixToResult(matrix);
+    return convertMatrixToResult(matrix, targetMod);
   }
 
-  function parseImportText(rawText) {
+  function parseImportText(rawText, targetMod) {
     const trimmed = String(rawText || '').replace(/^\uFEFF/, '').trim();
     if (!trimmed) return { valid: [], invalidRows: [] };
+    const normFn = targetMod === 'PPPK' ? normalizeImportedPppkRecord : normalizeImportedRecord;
 
     if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
       const parsed = JSON.parse(trimmed);
@@ -2345,7 +2906,7 @@
       const valid = [];
       const invalidRows = [];
       rawRecords.forEach((rec, idx) => {
-        const res = normalizeImportedRecord(rec);
+        const res = normFn(rec);
         if (res.item) valid.push(res.item);
         else invalidRows.push({ rowNum: idx + 1, reason: res.error });
       });
@@ -2353,12 +2914,15 @@
     }
 
     const matrix = parseCsvMatrix(trimmed);
-    return convertMatrixToResult(matrix);
+    return convertMatrixToResult(matrix, targetMod);
   }
 
-  function openImportSoalModal(defaultYear) {
-    const initYear = Number(defaultYear) || getSim().tahun;
+  function openImportSoalModal(defaultYear, defaultModule) {
+    const initMod = String(defaultModule || 'CPNS').toUpperCase() === 'PPPK' ? 'PPPK' : 'CPNS';
+    const initYear = Number(defaultYear) || (initMod === 'PPPK' ? getPppk().tahun : getSim().tahun);
     let parsedValid = [];
+    let lastRawBuffer = null;
+    let lastRawFileName = '';
 
     showModal(`
       <div class="section-head" style="margin-bottom:12px;">
@@ -2366,12 +2930,22 @@
         <button id="m-imp-close" class="btn btn-outline btn-sm">Tutup</button>
       </div>
       <p style="font-size:0.86rem;color:#475569;margin-bottom:14px;">
-        Isi soal pada file <strong>Excel (.xlsx / .xls)</strong> menggunakan template standar lalu unggah di sini. Aplikasi otomatis mengurai kolom, memvalidasi format, dan mengirim per 300 soal agar aman hingga puluhan ribu soal.
+        Pilih Modul & Tahun tujuan, lalu unggah file <strong>Excel (.xlsx / .xls)</strong>, CSV, atau JSON. Pengiriman otomatis dibagi per 300 soal.
       </p>
-<div class="form-group">
-   <label for="inp-target-year">Target Tahun Bank Soal</label>
-   <input id="inp-target-year" class="input-control" type="number" min="2020" max="2050" value="${initYear}" required />
- </div>
+      <div class="grid-2" style="gap:12px;">
+        <div class="form-group">
+          <label for="inp-target-mod">Modul Tujuan</label>
+          <select id="inp-target-mod" class="input-control">
+            <option value="CPNS" ${initMod === 'CPNS' ? 'selected' : ''}>Modul CPNS (TWK / TIU / TKP)</option>
+            <option value="PPPK" ${initMod === 'PPPK' ? 'selected' : ''}>Modul PPPK (Teknis / Manajerial / Soskul / Wawancara)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="inp-target-year">Target Tahun Bank Soal</label>
+          <input id="inp-target-year" class="input-control" type="number" min="2020" max="2050" value="${initYear}" required />
+        </div>
+      </div>
+
       <div class="form-group">
         <label for="inp-file-soal">Pilih File Excel (.xlsx / .xls) — atau CSV / JSON</label>
         <input id="inp-file-soal" class="input-control" type="file" accept=".xlsx,.xls,.csv,.json,.txt" />
@@ -2394,7 +2968,7 @@
       </div>
 
       <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;">
-        <button id="m-imp-clear-bank" class="btn btn-danger btn-sm">Kosongkan Bank Import</button>
+        <button id="m-imp-clear-bank" class="btn btn-danger btn-sm">Kosongkan Bank Modul Ini</button>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button id="m-imp-check" class="btn btn-outline">Periksa Teks</button>
           <button id="m-imp-start" class="btn btn-success" disabled>Mulai Import</button>
@@ -2402,25 +2976,43 @@
       </div>
     `);
 
+    const modSelect = document.getElementById('inp-target-mod');
+    const yearInput = document.getElementById('inp-target-year');
     const previewBox = document.getElementById('imp-preview-box');
     const txtArea = document.getElementById('inp-paste-soal');
     const btnStart = document.getElementById('m-imp-start');
 
+    const getCurMod = () => (modSelect?.value === 'PPPK' ? 'PPPK' : 'CPNS');
+
     const showParseSummary = (res, fileLabel) => {
+      const mod = getCurMod();
       parsedValid = res.valid || [];
       const bad = res.invalidRows || [];
-      const cTwk = parsedValid.filter(x => x.subtes === 'TWK').length;
-      const cTiu = parsedValid.filter(x => x.subtes === 'TIU').length;
-      const cTkp = parsedValid.filter(x => x.subtes === 'TKP').length;
       const sampleBad = bad.slice(0, 4).map(b => `Baris ${b.rowNum}: ${esc(b.reason)}`).join('<br/>');
+      const breakdown = mod === 'PPPK'
+        ? `Teknis: <b>${parsedValid.filter(x => x.kompetensi === 'TEKNIS').length}</b> · Manajerial: <b>${parsedValid.filter(x => x.kompetensi === 'MANAJERIAL').length}</b> · Soskul: <b>${parsedValid.filter(x => x.kompetensi === 'SOSIOKULTURAL').length}</b> · Wawancara: <b>${parsedValid.filter(x => x.kompetensi === 'WAWANCARA').length}</b>`
+        : `TWK: <b>${parsedValid.filter(x => x.subtes === 'TWK').length}</b> · TIU: <b>${parsedValid.filter(x => x.subtes === 'TIU').length}</b> · TKP: <b>${parsedValid.filter(x => x.subtes === 'TKP').length}</b>`;
 
       previewBox.innerHTML = `
-        ${fileLabel ? `<div style="font-size:0.8rem;color:#64748b;margin-bottom:4px;">Sumber: <strong>${esc(fileLabel)}</strong></div>` : ''}
-        <strong>Hasil Urai Otomatis:</strong> ${parsedValid.length.toLocaleString('id-ID')} soal siap diimport
-        (TWK: <b>${cTwk}</b> · TIU: <b>${cTiu}</b> · TKP: <b>${cTkp}</b>)
+        ${fileLabel ? `<div style="font-size:0.8rem;color:#64748b;margin-bottom:4px;">Sumber: <strong>${esc(fileLabel)}</strong> · Modul <strong>${mod}</strong></div>` : ''}
+        <strong>Hasil Urai Otomatis:</strong> ${parsedValid.length.toLocaleString('id-ID')} soal siap diimport (${breakdown})
         ${bad.length ? `<div style="color:#dc2626;margin-top:6px;">${bad.length} baris dilewati:<br/>${sampleBad}${bad.length > 4 ? '<br/>...' : ''}</div>` : ''}`;
       btnStart.disabled = parsedValid.length === 0;
     };
+
+    modSelect?.addEventListener('change', () => {
+      const m = getCurMod();
+      if (yearInput) yearInput.value = m === 'PPPK' ? getPppk().tahun : getSim().tahun;
+      if (lastRawBuffer) {
+        try { showParseSummary(parseExcelArrayBuffer(lastRawBuffer, m), lastRawFileName); } catch (err) {
+          parsedValid = [];
+          previewBox.innerHTML = `<span style="color:#dc2626;">${esc(err.message)}</span>`;
+          btnStart.disabled = true;
+        }
+      } else if (txtArea.value.trim()) {
+        try { showParseSummary(parseImportText(txtArea.value, m), 'Teks Tempel'); } catch {}
+      }
+    });
 
     document.getElementById('m-imp-close')?.addEventListener('click', closeModal);
 
@@ -2428,13 +3020,15 @@
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       const nameLow = file.name.toLowerCase();
+      lastRawFileName = file.name;
       previewBox.innerHTML = 'Membaca dan mengurai file <strong>' + esc(file.name) + '</strong>...';
 
       const reader = new FileReader();
       if (nameLow.endsWith('.xlsx') || nameLow.endsWith('.xls')) {
         reader.onload = () => {
           try {
-            const res = parseExcelArrayBuffer(reader.result);
+            lastRawBuffer = reader.result;
+            const res = parseExcelArrayBuffer(reader.result, getCurMod());
             txtArea.value = '';
             showParseSummary(res, file.name);
           } catch (err) {
@@ -2447,10 +3041,11 @@
       } else {
         reader.onload = () => {
           try {
+            lastRawBuffer = null;
             const content = String(reader.result || '');
             if (content.length < 120000) txtArea.value = content;
             else txtArea.value = '';
-            const res = parseImportText(content);
+            const res = parseImportText(content, getCurMod());
             showParseSummary(res, file.name);
           } catch (err) {
             parsedValid = [];
@@ -2464,7 +3059,8 @@
 
     document.getElementById('m-imp-check')?.addEventListener('click', () => {
       try {
-        const res = parseImportText(txtArea.value);
+        lastRawBuffer = null;
+        const res = parseImportText(txtArea.value, getCurMod());
         showParseSummary(res, 'Teks Tempel');
       } catch (err) {
         parsedValid = [];
@@ -2475,6 +3071,8 @@
 
     btnStart?.addEventListener('click', async () => {
       if (!parsedValid.length) return;
+      const targetMod = getCurMod();
+      const targetYear = Number(yearInput?.value) || initYear;
       btnStart.disabled = true;
       document.getElementById('m-imp-check').disabled = true;
       document.getElementById('m-imp-clear-bank').disabled = true;
@@ -2493,18 +3091,17 @@
           const batch = parsedValid.slice(offset, offset + chunkSize);
           const pct = Math.min(99, Math.round((offset / parsedValid.length) * 100));
           bar.style.width = pct + '%';
-          lbl.textContent = `Mengirim soal ${offset + 1}–${Math.min(parsedValid.length, offset + batch.length)} dari ${parsedValid.length}...`;
+          lbl.textContent = `Mengirim soal ${targetMod} ${offset + 1}–${Math.min(parsedValid.length, offset + batch.length)} dari ${parsedValid.length}...`;
 
-          const targetYear = Number(document.getElementById('inp-target-year')?.value) || initYear;
-          const res = await apiCall('adminImportSoal', { items: batch, targetYear });
+          const res = await apiCall('adminImportSoal', { module: targetMod, items: batch, targetYear });
           if (!res.ok) throw new Error(res.error || 'Gagal mengimport gelombang data.');
           totalAdded += Number(res.added || 0);
           totalSkipped += Number(res.skipped || 0);
         }
 
         bar.style.width = '100%';
-        lbl.textContent = `Selesai! ${totalAdded.toLocaleString('id-ID')} soal ditambahkan` + (totalSkipped ? ` (${totalSkipped} duplikat dilewati).` : '.');
-        toast(`${totalAdded} soal berhasil masuk ke BankSoal!`, 'ok');
+        lbl.textContent = `Selesai! ${totalAdded.toLocaleString('id-ID')} soal ${targetMod} Tahun ${targetYear} ditambahkan` + (totalSkipped ? ` (${totalSkipped} duplikat dilewati).` : '.');
+        toast(`${totalAdded} soal ${targetMod} berhasil masuk ke Bank Soal!`, 'ok');
         await loadManagerOverview();
         setTimeout(closeModal, 900);
       } catch (err) {
@@ -2516,12 +3113,13 @@
     });
 
     document.getElementById('m-imp-clear-bank')?.addEventListener('click', async (ev) => {
-      if (!confirm('Yakin mengosongkan seluruh soal hasil import di sheet BankSoal? Soal bawaan sistem tetap aman.')) return;
+      const targetMod = getCurMod();
+      if (!confirm(`Yakin mengosongkan seluruh soal di Bank Soal ${targetMod}?`)) return;
       const b = ev.currentTarget;
       b.disabled = true;
       b.textContent = 'Mengosongkan...';
       try {
-        const res = await apiCall('adminClearBankSoal');
+        const res = await apiCall('adminClearBankSoal', { module: targetMod, targetYear: 'ALL' });
         if (!res.ok) throw new Error(res.error);
         toast(res.message, 'ok');
         await loadManagerOverview();
@@ -2529,7 +3127,7 @@
       } catch (err) {
         toast(err.message, 'err');
         b.disabled = false;
-        b.textContent = 'Kosongkan Bank Import';
+        b.textContent = 'Kosongkan Bank Modul Ini';
       }
     });
   }
@@ -2556,7 +3154,7 @@
 
       apiCall('validateSession').then(res => {
         if (res && res.ok && res.user) {
-          const simChanged = res.simConfig ? applySimConfig(res.simConfig) : false;
+          const simChanged = applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta);
           const userChanged = JSON.stringify(res.user) !== JSON.stringify(state.user);
           saveSession(state.token, res.user);
           if (simChanged || userChanged) {
@@ -2575,10 +3173,9 @@
       return;
     }
 
-    // Untuk layar masuk/daftar, sinkronkan tahun & passing grade terbaru dari server
     navigate(initialRoute === '/daftar' ? '/daftar' : '/masuk', true);
     apiCall('getPublicConfig').then(res => {
-      if (res && res.ok && res.simConfig && applySimConfig(res.simConfig)) {
+      if (res && res.ok && applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta)) {
         document.title = getRouteTitle(state.route);
         render();
       }
