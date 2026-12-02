@@ -539,7 +539,7 @@ function renderAuthView() {
     return `
       <div class="auth-wrapper">
         <section class="auth-hero">
-          <h1>Simulasi CAT ASN (CPNS & PPPK)</h1>
+          <h1>Simulasi CAT ASN</h1>
           <p>Sistem latihan ujian berbasis komputer untuk persiapan seleksi CPNS dan PPPK dengan paket soal acak per peserta, panduan materi terpisah, serta rekam jejak skor dan pembahasan otomatis.</p>
           <div class="hero-illus-wrap">${renderWorkstationSVG(false, true)}</div>
         </section>
