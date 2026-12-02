@@ -59,7 +59,7 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     historyFetching: false,
     activeDetail: null,
     detailReviewFilter: 'ALL',
-    exam: safeJsonParse(localStorage.getItem(STORAGE_EXAM), null),
+    exam: loadValidStoredExam(),
     examTimerId: null,
     examSubmitting: false,
     navSubFilter: 'ALL',
@@ -123,6 +123,29 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
 
   function safeJsonParse(str, fallback) {
     try { return str ? JSON.parse(str) : fallback; } catch { return fallback; }
+  }
+  function loadValidStoredExam() {
+    const ex = safeJsonParse(localStorage.getItem(STORAGE_EXAM), null);
+    if (!ex || typeof ex !== 'object' || !Array.isArray(ex.questions) || ex.questions.length === 0) {
+      localStorage.removeItem(STORAGE_EXAM);
+      return null;
+    }
+    const startMs = Number(ex.clientStartedMs || 0);
+    const durSec = Number(ex.durationSec || 0);
+    if (!startMs || !durSec || (Date.now() - startMs) > (durSec + 900) * 1000) {
+      localStorage.removeItem(STORAGE_EXAM);
+      return null;
+    }
+    if (!ex.answers || typeof ex.answers !== 'object') ex.answers = {};
+    if (!ex.flagged || typeof ex.flagged !== 'object') ex.flagged = {};
+    const idx = Number(ex.currentIndex || 0);
+    ex.currentIndex = (Number.isInteger(idx) && idx >= 0 && idx < ex.questions.length) ? idx : 0;
+    const q0 = ex.questions[ex.currentIndex];
+    if (!q0 || !Array.isArray(q0.options)) {
+      localStorage.removeItem(STORAGE_EXAM);
+      return null;
+    }
+    return ex;
   }
 
   function esc(val) {
@@ -458,11 +481,22 @@ function renderWorkstationSVG(compact = false, neutral = false) {
     }
 
     if (state.route === '/ruang-ujian' && state.exam) {
-      app.innerHTML = renderExamRoom();
-      bindExamEvents();
-      startExamTimer();
-      activateExamLockdown();
-      return;
+      try {
+        app.innerHTML = renderExamRoom();
+        bindExamEvents();
+        startExamTimer();
+        activateExamLockdown();
+        return;
+      } catch (err) {
+        console.error('Gagal merender ruang ujian:', err);
+        state.exam = null;
+        persistExam();
+        stopExamTimer();
+        deactivateExamLockdown(true);
+        toast('Sesi ujian lokal bermasalah dan telah direset.', 'err');
+        navigate('/beranda', true);
+        return;
+      }
     }
 
     stopExamTimer();
@@ -1617,7 +1651,16 @@ const EXAM_MAX_VIOLATIONS = 3;
     } catch (err) {
       state.examSubmitting = false;
       closeModal();
-      toast(err.message, 'err');
+      const msg = String((err && err.message) || '');
+      if (msg.includes('sudah diselesaikan') || msg.includes('tidak ditemukan') || msg.includes('Sesi tidak valid')) {
+        state.exam = null;
+        persistExam();
+        deactivateExamLockdown(true);
+        toast(msg, 'info');
+        navigate('/riwayat', true);
+        return;
+      }
+      toast(msg || 'Gagal mengumpulkan ujian.', 'err');
       startExamTimer();
       activateExamLockdown();
     }
