@@ -150,3 +150,141 @@ window.CAT_MATERI_2026 = {
     { tahap: 'Menit 95–100 (5 mnt)', subtes: 'Evaluasi Akhir', target: 'Cek soal ragu-ragu & kosong', alasan: 'TIDAK ADA pengurangan nilai untuk jawaban salah di SKD. Pastikan seluruh 110 soal terisi sebelum waktu habis.' }
   ]
 };
+
+window.PPPK_MATERI_2026 = {
+  ringkasan: {
+    title: 'Struktur & Strategi Seleksi Kompetensi PPPK',
+    aturan: 'Standar CAT BKN Seleksi Kompetensi PPPK',
+    struktur: [
+      { subtes: 'Kompetensi Teknis', jumlah: '90 Soal*', skorBenar: 'Benar +5 / Salah 0', maks: 450, fokus: 'Penguasaan pengetahuan, keterampilan, SOP, dan regulasi khusus jabatan yang dilamar.' },
+      { subtes: 'Kompetensi Manajerial', jumlah: '25 Soal', skorBenar: 'Skala 1–4 / Kosong 0', maks: 100, fokus: '8 kompetensi manajerial ASN dalam memimpin tim, mengambil keputusan, dan mengelola perubahan.' },
+      { subtes: 'Kompetensi Sosial Kultural', jumlah: '20 Soal', skorBenar: 'Skala 1–4 / Kosong 0', maks: 80, fokus: 'Kepekaan keberagaman, empati lintas budaya, mediasi konflik, dan peran perekat bangsa.' },
+      { subtes: 'Wawancara (CAT)', jumlah: '10 Soal', skorBenar: 'Skala 1–4 / Kosong 0', maks: 40, fokus: 'Integritas moral, etika kerja, komitmen anti-korupsi, dan keteguhan prinsip ASN.' }
+    ],
+    perbandingan: [
+      { aspek: 'Komponen Uji', cpns: 'TWK, TIU, TKP (110 soal)', pppk: 'Teknis, Manajerial, Sosial Kultural, Wawancara (145 soal)' },
+      { aspek: 'Durasi Standar', cpns: '100 Menit', pppk: '130 Menit (total 4 komponen terpadu)' },
+      { aspek: 'Skala Bobot Sikap', cpns: 'TKP 5 opsi (A–E), bobot 1–5', pppk: 'Manajerial, Soskul & Wawancara 4 opsi (A–D), bobot 1–4' },
+      { aspek: 'Skor Maksimal', cpns: '550 Poin', pppk: '670 Poin (*445 poin khusus Pengelola Umum Operasional: 45 Teknis)' },
+      { aspek: 'Fokus Kelulusan', cpns: 'Wajib tembus Passing Grade tiap subtes & total', pppk: 'Berbasis peringkat terbaik (atau sesuai pengaturan instansi)' }
+    ]
+  },
+
+  teknis: [
+    {
+      judul: '1. Peta Penguasaan Kompetensi Teknis (Bobot 67% Total Skor)',
+      inti: 'Kompetensi Teknis menyumbang hingga 450 dari 670 poin (90 soal × 5 poin) sehingga menjadi penentu utama peringkat tertinggi.',
+      poin: [
+        'Pelajari uraian tugas jabatan fungsional/pelaksana yang dilamar (PermenPANRB masing-masing jabatan) karena mayoritas soal berasal dari tugas pokok harian.',
+        'Kuasai regulasi terbaru, standar operasional prosedur (SOP), alur pelayanan, tata naskah dinas, dan etika profesi di bidang masing-masing.'
+      ],
+      trik: 'Trik Poin +5: Bedakan soal hafalan regulasi (jawab <30 detik) dan soal studi kasus teknis (cari kata kunci syarat utama/prioritas keselamatan atau kepatuhan aturan).'
+    },
+    {
+      judul: '2. Strategi Menjawab Studi Kasus Teknis HOTS',
+      inti: 'Soal teknis modern jarang menanyakan definisi singkat, melainkan menyodorkan kendala kerja nyata dan meminta prosedur penanganan paling tepat.',
+      poin: [
+        'Urutkan tahapan logis: Identifikasi/Verifikasi Data → Mitigasi Risiko → Eksekusi Sesuai SOP → Dokumentasi & Pelaporan.',
+        'Waspadai opsi yang terlihat cepat tetapi melompati prosedur verifikasi atau melanggar kewenangan jabatan.'
+      ],
+      trik: 'Trik Eliminasi 10 Detik: Coret dua opsi yang terlalu pasif ("menunggu saja") atau melanggar SOP ("langsung meloloskan tanpa cek"), lalu bandingkan dua opsi terkuat dari sisi dampak dan legalitas.'
+    },
+    {
+      judul: '3. Pengelolaan Soal Teknis Sulit & Anti-Kehabisan Waktu',
+      inti: 'Dengan 90 soal teknis dalam waktu efektif ±75 menit, rata-rata waktu maksimal Anda adalah 50 detik per soal.',
+      poin: [
+        'Tidak ada pengurangan nilai (minus) untuk jawaban salah di seleksi PPPK.',
+        'Jika soal teknis membutuhkan pembacaan tabel/kasus panjang dan belum ketemu dalam 60 detik, pilih jawaban paling logis sementara lalu tandai Ragu-Ragu.'
+      ],
+      trik: 'Trik Anti-Kosong: Jangan pernah membiarkan 1 nomor pun kosong; 1 tebakan terarah bernilai peluang +5 poin tanpa risiko pengurangan.'
+    }
+  ],
+
+  manajerial: [
+    {
+      judul: '1. Integritas & Kerja Sama',
+      inti: 'Mengukur konsistensi perilaku jujur sesuai norma organisasi serta kemampuan membangun sinergi tim lintas unit.',
+      poin: [
+        'Integritas: berani menolak gratifikasi/manipulasi data, mengakui kesalahan secara terbuka, dan mengingatkan rekan secara santun namun tegas.',
+        'Kerja Sama: aktif berkontribusi, menghargai masukan anggota tim, mencari titik temu konflik, dan mengutamakan keberhasilan target bersama.'
+      ],
+      trik: 'Rumus Poin 4 vs Poin 3: Poin 3 hanya menjaga diri sendiri ("saya menolak ikut"). Poin 4 melangkah lebih jauh: menolak tegas + mengingatkan rekan + menjaga sistem agar tetap bersih.'
+    },
+    {
+      judul: '2. Komunikasi & Orientasi pada Hasil',
+      inti: 'Menilai kejelasan penyampaian informasi lintas pihak serta komitmen mencapai target melampaui standar minimal secara efektif.',
+      poin: [
+        'Komunikasi: mendengarkan aktif, menyesuaikan bahasa dengan audiens, memastikan pesan dipahami utuh, dan menyelesaikan salah paham melalui dialog.',
+        'Orientasi pada Hasil: menetapkan prioritas kerja, mengevaluasi hambatan berbasis data, melakukan perbaikan mutu berkelanjutan, dan tuntas tepat waktu.'
+      ],
+      trik: 'Rumus Poin 4: Pilih opsi yang memadukan target terukur + langkah evaluasi nyata, bukan sekadar bekerja keras tanpa arah.'
+    },
+    {
+      judul: '3. Pelayanan Publik & Pengembangan Diri dan Orang Lain',
+      inti: 'Mengukur dedikasi melayani penerima manfaat secara adil serta inisiatif meningkatkan kapasitas diri dan rekan kerja.',
+      poin: [
+        'Pelayanan Publik: ramah, cepat, transparan, non-diskriminatif, peka pada kelompok rentan, dan menindaklanjuti keluhan dengan perbaikan sistem.',
+        'Pengembangan Diri & Orang Lain: belajar mandiri secara aktif, terbuka pada umpan balik, serta bersedia membimbing/berbagi ilmu kepada rekan atau bawahan.'
+      ],
+      trik: 'Rumus Poin 4: Jika ada opsi "belajar sendiri" (poin 3) vs "belajar mandiri lalu berbagi panduan/membimbing rekan" (poin 4), selalu pilih yang berdampak ke tim.'
+    },
+    {
+      judul: '4. Mengelola Perubahan & Pengambilan Keputusan',
+      inti: 'Menguji kelincahan beradaptasi pada sistem/kebijakan baru serta ketepatan mengambil keputusan strategis berbasis data dan mitigasi risiko.',
+      poin: [
+        'Mengelola Perubahan: antusias mempelajari teknologi/SOP baru, membantu menenangkan rekan yang resisten, dan mengusulkan penyesuaian konstruktif.',
+        'Pengambilan Keputusan: kumpulkan fakta/data objektif, pertimbangkan dampak & risiko jangka panjang, libatkan pihak terkait, dan bertanggung jawab penuh atas keputusan.'
+      ],
+      trik: 'Rumus Poin 4: Hindari keputusan terburu-buru tanpa data maupun menunda keputusan terus-menerus dengan melempar tanggung jawab ke atasan.'
+    }
+  ],
+
+  sosiokultural: [
+    {
+      judul: '1. Kepekaan terhadap Keberagaman & Perekat Bangsa',
+      inti: 'Menilai kemampuan ASN hidup berdampingan harmonis dengan masyarakat majemuk (suku, agama, budaya, adat, dan lintas generasi).',
+      poin: [
+        'Selalu hormati tradisi, bahasa daerah, dan hari besar keagamaan dalam merancang jadwal maupun layanan publik.',
+        'Tunjukkan sikap terbuka, bebas stereotip, tidak memihak kelompok tertentu, dan aktif mempromosikan toleransi.'
+      ],
+      trik: 'Rumus Poin 4 Soskul: Cari kata kunci "mendengarkan empati", "menghormati keberagaman", "dialog inklusif", dan "mencari titik temu yang adil bagi semua unsur".'
+    },
+    {
+      judul: '2. Mediasi Konflik & Empati Sosial',
+      inti: 'Mengukur ketenangan saat menghadapi gesekan bernuansa identitas/budaya di lingkungan kerja maupun masyarakat.',
+      poin: [
+        'Jangan bersikap pasif/acuh ("diam saja karena bukan urusan saya") dan jangan bersikap represif/mempermalukan di depan umum.',
+        'Ambil peran penyejuk: tenangkan pihak bertikai, klarifikasi fakta objektif, dan fasilitasi musyawarah damai.'
+      ],
+      trik: 'Rumus Poin 4: Tindakan yang merangkul semua pihak sambil menegakkan aturan hukum dan keharmonisan bersama selalu bernilai maksimal (4 poin).'
+    }
+  ],
+
+  wawancara: [
+    {
+      judul: '1. Integritas Moral & Komitmen Anti-Penyimpangan',
+      inti: 'Wawancara berbasis CAT (10 soal, 4 opsi, bobot 1–4) berfokus murni pada integritas, kejujuran, moralitas, dan ketulusan mengabdi.',
+      poin: [
+        'Tolak segala bentuk kompromi gratifikasi, manipulasi absensi/laporan, nepotisme, maupun penyalahgunaan fasilitas negara.',
+        'Utamakan kepentingan publik dan aturan hukum di atas kenyamanan pribadi, tekanan kelompok, maupun hubungan keluarga.'
+      ],
+      trik: 'Rumus Poin 4 Wawancara: Pilih jawaban yang jujur, realistis, akuntabel, dan konsisten menegakkan etika meski saat tidak ada yang mengawasi.'
+    },
+    {
+      judul: '2. Motivasi Kerja & Loyalitas Profesional ASN',
+      inti: 'Menilai ketulusan pengabdian, kesiapan ditempatkan di mana saja, serta sikap bertanggung jawab menghadapi keterbatasan kerja.',
+      poin: [
+        'Tunjukkan motivasi berbasis kontribusi dan pelayanan masyarakat, bukan semata-mata demi status, gaji, atau zona nyaman.',
+        'Saat ditanya soal kesalahan masa lalu atau tekanan kerja: pilih refleksi jujur + langkah perbaikan konkret.'
+      ],
+      trik: 'Trik 5 Detik: Buang jawaban yang menyalahkan orang lain/sistem atau terlalu merendahkan diri; pilih jawaban yang proaktif, tenang, dan bertanggung jawab.'
+    }
+  ],
+
+  strategiWaktu: [
+    { tahap: 'Menit 0–35 (35 mnt)', subtes: 'Manajerial & Soskul (45 soal)', target: '±45 detik/soal (Target ≥ 160/180)', alasan: 'Kerjakan saat pikiran masih jernih untuk membaca studi kasus dan mengamankan poin 4 secara konsisten.' },
+    { tahap: 'Menit 35–43 (8 mnt)', subtes: 'Wawancara CAT (10 soal)', target: '±45 detik/soal (Target ≥ 36/40)', alasan: 'Hanya 10 soal bernilai cepat panen poin tinggi untuk mendongkrak skor total sebelum masuk Teknis.' },
+    { tahap: 'Menit 43–120 (77 mnt)', subtes: 'Kompetensi Teknis (90 soal)', target: '±50 detik/soal (Target ≥ 350/450)', alasan: 'Fokus penuh pada porsi terbesar (67% skor). Jawab cepat soal regulasi/hafalan, tandai Ragu-Ragu pada kasus panjang.' },
+    { tahap: 'Menit 120–130 (10 mnt)', subtes: 'Evaluasi Akhir', target: 'Tinjau soal Ragu-Ragu & kosong', alasan: 'Pastikan seluruh 145 soal terisi penuh karena tidak ada sistem pengurangan nilai pada jawaban salah.' }
+  ]
+};
