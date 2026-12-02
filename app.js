@@ -1318,8 +1318,8 @@
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
           <button id="btn-mgr-refresh" class="btn btn-outline btn-sm">Segarkan Data</button>
-          <button id="btn-dl-template" class="btn btn-outline btn-sm">Unduh Template CSV</button>
-          <button id="btn-open-import" class="btn btn-success btn-sm">Import Bank Soal</button>
+          <button id="btn-dl-template" class="btn btn-outline btn-sm">Unduh Template Excel (.xlsx)</button>
+          <button id="btn-open-import" class="btn btn-success btn-sm">Import Excel / Soal</button>
         </div>
       </div>
       <section class="grid-4" style="margin-bottom:22px;">
@@ -1632,12 +1632,29 @@
     }
   }
   // ==========================================================================
-  // IMPORT BANK SOAL MASSAL (CSV & JSON DENGAN AUTO-CHUNKING 300 SOAL/BATCH)
+  // TEMPLATE EXCEL (.XLSX) RAPI & PARSER OTOMATIS EXCEL / CSV / JSON
   // ==========================================================================
 
   function downloadCsvTemplate() {
-    const rows = [
-      ['subtes', 'submateri', 'pertanyaan', 'opsi_a', 'opsi_b', 'opsi_c', 'opsi_d', 'opsi_e', 'kunci_atau_bobot', 'pembahasan'],
+    if (!window.XLSX) {
+      toast('Pustaka Excel belum termuat. Periksa koneksi internet lalu refresh halaman.', 'err');
+      return;
+    }
+
+    const headerSoal = [
+      'Subtes',
+      'Submateri',
+      'Pertanyaan',
+      'Pilihan A',
+      'Pilihan B',
+      'Pilihan C',
+      'Pilihan D',
+      'Pilihan E',
+      'Kunci / Bobot TKP',
+      'Pembahasan'
+    ];
+
+    const contohSoal = [
       [
         'TWK',
         'Empat Konsensus Kebangsaan',
@@ -1648,7 +1665,7 @@
         'Tata cara pemilihan kepala daerah secara teknis',
         'Alokasi anggaran belanja pendidikan tahunan',
         'A',
-        'Pasal 37 ayat (5) UUD NRI 1945 secara tegas menetapkan bahwa bentuk NKRI tidak dapat diubah.'
+        'Pasal 37 ayat (5) UUD NRI 1945 secara tegas menetapkan bahwa bentuk NKRI tidak dapat dilakukan perubahan.'
       ],
       [
         'TIU',
@@ -1671,25 +1688,94 @@
         'Menggunakan aplikasi hanya untuk berkas penting agar tidak salah input.',
         'Menunggu sistem diperbaiki dulu sebelum mulai menggunakannya secara penuh.',
         'Mengusulkan agar unit tetap menggunakan pencatatan buku manual saja.',
-        '5|4|3|2|1',
+        '5,4,3,2,1',
         'Adaptasi Perkembangan TIK poin 5 menggabungkan kemandirian belajar digital dan dukungan kolaboratif kepada rekan kerja.'
       ]
     ];
 
-    const csv = '\uFEFF' + rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'template-bank-soal-cpns-2026.csv';
-    a.click();
-    URL.revokeObjectURL(a.href);
-    toast('Template CSV berhasil diunduh.', 'ok');
+    const panduanRows = [
+      ['PANDUAN PENGISIAN TEMPLATE BANK SOAL CPNS 2026 (KepmenPANRB No. 674 Tahun 2026)', ''],
+      ['', ''],
+      ['Nama Kolom', 'Aturan Pengisian'],
+      ['Subtes', 'Isi salah satu: TWK, TIU, atau TKP.'],
+      ['Submateri', 'Isi sesuai daftar resmi di bawah ini (aplikasi otomatis merapikan huruf besar/kecil).'],
+      ['Pertanyaan', 'Tulis soal lengkap minimal 15 karakter. Boleh lebih dari satu baris.'],
+      ['Pilihan A s.d. E', 'Isi teks masing-masing pilihan TANPA menuliskan huruf "A." atau "B." di depannya. Urutan pilihan akan diacak otomatis saat ujian.'],
+      ['Kunci / Bobot TKP', 'Untuk TWK & TIU: isi huruf A, B, C, D, atau E. Untuk TKP: isi 5 angka bobot urut A-E (wajib 1 sampai 5 tanpa kembar), contoh: 5,4,3,2,1 atau 3-5-2-4-1 atau 54321.'],
+      ['Pembahasan', 'Tulis penjelasan jawaban untuk bahan belajar peserta di halaman riwayat.'],
+      ['', ''],
+      ['DAFTAR SUBMATERI RESMI 2026', 'Subtes'],
+      ['Nasionalisme', 'TWK'],
+      ['Integritas', 'TWK'],
+      ['Bela Negara', 'TWK'],
+      ['Empat Konsensus Kebangsaan', 'TWK'],
+      ['Bahasa Indonesia', 'TWK'],
+      ['Verbal - Penalaran Induktif', 'TIU'],
+      ['Verbal - Silogisme', 'TIU'],
+      ['Verbal - Analitis', 'TIU'],
+      ['Numerik - Berhitung', 'TIU'],
+      ['Numerik - Deret Angka', 'TIU'],
+      ['Numerik - Perbandingan Kuantitatif (2 Data)', 'TIU'],
+      ['Numerik - Perbandingan Kuantitatif (3 Data)', 'TIU'],
+      ['Numerik - Soal Cerita', 'TIU'],
+      ['Pelayanan Publik', 'TKP'],
+      ['Jejaring Kerja', 'TKP'],
+      ['Sosial Budaya', 'TKP'],
+      ['Adaptasi terhadap Perkembangan TIK', 'TKP'],
+      ['Profesionalisme', 'TKP'],
+      ['Anti Radikalisme', 'TKP']
+    ];
+
+    const wb = window.XLSX.utils.book_new();
+
+    const wsSoal = window.XLSX.utils.aoa_to_sheet([headerSoal].concat(contohSoal));
+    wsSoal['!cols'] = [
+      { wch: 10 }, // Subtes
+      { wch: 34 }, // Submateri
+      { wch: 62 }, // Pertanyaan
+      { wch: 36 }, // Pilihan A
+      { wch: 36 }, // Pilihan B
+      { wch: 36 }, // Pilihan C
+      { wch: 36 }, // Pilihan D
+      { wch: 36 }, // Pilihan E
+      { wch: 20 }, // Kunci / Bobot TKP
+      { wch: 52 }  // Pembahasan
+    ];
+    wsSoal['!autofilter'] = { ref: 'A1:J1' };
+    window.XLSX.utils.book_append_sheet(wb, wsSoal, 'Template_Soal');
+
+    const wsPanduan = window.XLSX.utils.aoa_to_sheet(panduanRows);
+    wsPanduan['!cols'] = [{ wch: 46 }, { wch: 84 }];
+    window.XLSX.utils.book_append_sheet(wb, wsPanduan, 'Panduan_Pengisian');
+
+    window.XLSX.writeFile(wb, 'Template-Bank-Soal-CPNS-2026.xlsx');
+    toast('Template Excel (.xlsx) rapi berhasil diunduh.', 'ok');
+  }
+
+  function mapExcelHeaderName(rawHeader) {
+    const h = String(rawHeader || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!h) return '';
+    if (h === 'subtes' || h === 'jenistes' || h === 'kategori' || h === 'tes') return 'subtes';
+    if (h === 'submateri' || h === 'materi' || h === 'topik' || h === 'aspek') return 'submateri';
+    if (h === 'pertanyaan' || h === 'soal' || h === 'tekssoal') return 'pertanyaan';
+    if (h === 'pilihana' || h === 'opsia' || h === 'jawabana' || h === 'a') return 'opsi_a';
+    if (h === 'pilihanb' || h === 'opsib' || h === 'jawabanb' || h === 'b') return 'opsi_b';
+    if (h === 'pilihanc' || h === 'opsic' || h === 'jawabanc' || h === 'c') return 'opsi_c';
+    if (h === 'pilihand' || h === 'opsid' || h === 'jawaband' || h === 'd') return 'opsi_d';
+    if (h === 'pilihane' || h === 'opsie' || h === 'jawabane' || h === 'e') return 'opsi_e';
+    if (h === 'bobota' || h === 'skora') return 'bobot_a';
+    if (h === 'bobotb' || h === 'skorb') return 'bobot_b';
+    if (h === 'bobotc' || h === 'skorc') return 'bobot_c';
+    if (h === 'bobotd' || h === 'skord') return 'bobot_d';
+    if (h === 'bobote' || h === 'skore') return 'bobot_e';
+    if (h.includes('kunci') || h.includes('bobot')) return 'kunci_atau_bobot';
+    if (h === 'pembahasan' || h === 'penjelasan' || h === 'keterangan') return 'pembahasan';
+    return h;
   }
 
   function parseCsvMatrix(text) {
     const clean = String(text || '').replace(/^\uFEFF/, '').trim();
     if (!clean) return [];
-    // Deteksi otomatis pemisah koma (Google Sheets) atau titik koma (Excel Indonesia)
     const firstLine = clean.split(/\r?\n/)[0] || '';
     const delimiter = (firstLine.split(';').length > firstLine.split(',').length) ? ';' : ',';
 
@@ -1731,16 +1817,16 @@
 
   function normalizeImportedRecord(raw) {
     const subtes = String(raw.subtes || '').toUpperCase().trim();
-    if (!['TWK', 'TIU', 'TKP'].includes(subtes)) return null;
+    if (!['TWK', 'TIU', 'TKP'].includes(subtes)) return { error: 'Kolom Subtes harus TWK, TIU, atau TKP' };
 
     const pertanyaan = String(raw.pertanyaan || '').trim();
-    if (pertanyaan.length < 15) return null;
+    if (pertanyaan.length < 15) return { error: 'Pertanyaan terlalu pendek (<15 karakter)' };
 
-    let opsi = Array.isArray(raw.opsi)
-      ? raw.opsi.map(x => String(x || '').trim())
-      : [raw.opsi_a, raw.opsi_b, raw.opsi_c, raw.opsi_d, raw.opsi_e].map(x => String(x || '').trim());
+    const opsi = Array.isArray(raw.opsi)
+      ? raw.opsi.map(x => String(x === undefined || x === null ? '' : x).trim())
+      : [raw.opsi_a, raw.opsi_b, raw.opsi_c, raw.opsi_d, raw.opsi_e].map(x => String(x === undefined || x === null ? '' : x).trim());
 
-    if (opsi.length !== 5 || opsi.some(x => !x)) return null;
+    if (opsi.length !== 5 || opsi.some(x => !x)) return { error: 'Pilihan A sampai E harus terisi semua' };
 
     const item = {
       subtes,
@@ -1753,55 +1839,93 @@
     if (subtes === 'TKP') {
       let w = raw.bobot_tkp;
       if (!Array.isArray(w)) {
-        const s = String(raw.kunci_atau_bobot || raw.bobot_tkp || '').trim();
-        w = s.split(/[|;,/\-\s]+/).filter(Boolean).map(Number);
+        if (raw.bobot_a !== undefined && raw.bobot_a !== '') {
+          w = [raw.bobot_a, raw.bobot_b, raw.bobot_c, raw.bobot_d, raw.bobot_e].map(Number);
+        } else {
+          const s = String(raw.kunci_atau_bobot || '').trim();
+          if (/^[1-5]{5}$/.test(s)) w = s.split('').map(Number);
+          else w = s.split(/[|;,/\-\s]+/).filter(Boolean).map(Number);
+        }
       }
-      if (!Array.isArray(w) || w.length !== 5) return null;
+      if (!Array.isArray(w) || w.length !== 5) return { error: 'Bobot TKP harus 5 angka (misal 5,4,3,2,1)' };
       const sorted = w.slice().sort((a, b) => a - b);
-      if (sorted[0] !== 1 || sorted[1] !== 2 || sorted[2] !== 3 || sorted[3] !== 4 || sorted[4] !== 5) return null;
+      if (sorted[0] !== 1 || sorted[1] !== 2 || sorted[2] !== 3 || sorted[3] !== 4 || sorted[4] !== 5) {
+        return { error: 'Bobot TKP harus memuat angka 1 sampai 5 tanpa kembar' };
+      }
       item.bobot_tkp = w.map(Number);
     } else {
       let idx = raw.kunci_index;
       if (idx === undefined || idx === null || idx === '') {
-        const k = String(raw.kunci_atau_bobot || raw.kunci || '').toUpperCase().trim();
+        const cleaned = String(raw.kunci_atau_bobot || raw.kunci || '')
+          .toUpperCase()
+          .replace(/^(PILIHAN|OPSI|JAWABAN)\s*/i, '')
+          .trim();
+        const letterMatch = cleaned.match(/[A-E]/);
         const map = { A: 0, B: 1, C: 2, D: 3, E: 4 };
-        idx = map[k] !== undefined ? map[k] : Number(k);
+        if (letterMatch) idx = map[letterMatch[0]];
+        else idx = Number(cleaned);
       }
       idx = Number(idx);
-      if (!Number.isInteger(idx) || idx < 0 || idx > 4) return null;
+      if (!Number.isInteger(idx) || idx < 0 || idx > 4) return { error: 'Kunci TWK/TIU harus huruf A, B, C, D, atau E' };
       item.kunci_index = idx;
     }
 
-    return item;
+    return { item };
+  }
+
+  function convertMatrixToResult(matrix) {
+    if (!matrix || matrix.length < 2) return { valid: [], invalidRows: [] };
+    const headers = matrix[0].map(mapExcelHeaderName);
+    const valid = [];
+    const invalidRows = [];
+
+    for (let i = 1; i < matrix.length; i++) {
+      const rowArr = matrix[i];
+      if (!rowArr || rowArr.every(c => String(c === undefined || c === null ? '' : c).trim() === '')) continue;
+
+      const obj = {};
+      headers.forEach((h, idx) => {
+        if (h) obj[h] = rowArr[idx] !== undefined && rowArr[idx] !== null ? rowArr[idx] : '';
+      });
+
+      const res = normalizeImportedRecord(obj);
+      if (res.item) valid.push(res.item);
+      else invalidRows.push({ rowNum: i + 1, reason: res.error });
+    }
+    return { valid, invalidRows };
+  }
+
+  function parseExcelArrayBuffer(arrayBuffer) {
+    if (!window.XLSX) throw new Error('Pustaka Excel belum termuat. Silakan refresh halaman.');
+    const wb = window.XLSX.read(arrayBuffer, { type: 'array' });
+    // Pilih otomatis sheet Template_Soal atau sheet pertama yang bukan panduan
+    const sheetName = wb.SheetNames.find(n => n.toLowerCase() === 'template_soal')
+      || wb.SheetNames.find(n => !n.toLowerCase().includes('panduan') && !n.toLowerCase().includes('petunjuk'))
+      || wb.SheetNames[0];
+    const ws = wb.Sheets[sheetName];
+    const matrix = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+    return convertMatrixToResult(matrix);
   }
 
   function parseImportText(rawText) {
     const trimmed = String(rawText || '').replace(/^\uFEFF/, '').trim();
-    if (!trimmed) return { valid: [], invalidCount: 0 };
+    if (!trimmed) return { valid: [], invalidRows: [] };
 
-    let rawRecords = [];
     if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
       const parsed = JSON.parse(trimmed);
-      rawRecords = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.soal) ? parsed.soal : [parsed]);
-    } else {
-      const matrix = parseCsvMatrix(trimmed);
-      if (matrix.length < 2) return { valid: [], invalidCount: 0 };
-      const headers = matrix[0].map(h => h.toLowerCase().trim());
-      for (let i = 1; i < matrix.length; i++) {
-        const obj = {};
-        headers.forEach((h, idx) => { obj[h] = matrix[i][idx] || ''; });
-        rawRecords.push(obj);
-      }
+      const rawRecords = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.soal) ? parsed.soal : [parsed]);
+      const valid = [];
+      const invalidRows = [];
+      rawRecords.forEach((rec, idx) => {
+        const res = normalizeImportedRecord(rec);
+        if (res.item) valid.push(res.item);
+        else invalidRows.push({ rowNum: idx + 1, reason: res.error });
+      });
+      return { valid, invalidRows };
     }
 
-    const valid = [];
-    let invalidCount = 0;
-    for (let i = 0; i < rawRecords.length; i++) {
-      const clean = normalizeImportedRecord(rawRecords[i]);
-      if (clean) valid.push(clean);
-      else invalidCount++;
-    }
-    return { valid, invalidCount };
+    const matrix = parseCsvMatrix(trimmed);
+    return convertMatrixToResult(matrix);
   }
 
   function openImportSoalModal() {
@@ -1809,25 +1933,25 @@
 
     showModal(`
       <div class="section-head" style="margin-bottom:12px;">
-        <h3>Import Bank Soal Massal (CSV / JSON)</h3>
+        <h3>Import Bank Soal dari Excel (.xlsx)</h3>
         <button id="m-imp-close" class="btn btn-outline btn-sm">Tutup</button>
       </div>
       <p style="font-size:0.86rem;color:#475569;margin-bottom:14px;">
-        Unggah file <strong>.csv</strong> (dari Excel/Google Sheets) atau <strong>.json</strong>. Pengiriman otomatis dibagi per 300 soal agar mendukung ribuan hingga puluhan ribu soal tanpa gagal.
+        Isi soal pada file <strong>Excel (.xlsx / .xls)</strong> menggunakan template standar lalu unggah di sini. Aplikasi otomatis mengurai kolom, memvalidasi format, dan mengirim per 300 soal agar aman hingga puluhan ribu soal.
       </p>
 
       <div class="form-group">
-        <label for="inp-file-soal">Pilih File CSV atau JSON</label>
-        <input id="inp-file-soal" class="input-control" type="file" accept=".csv,.json,.txt" />
+        <label for="inp-file-soal">Pilih File Excel (.xlsx / .xls) — atau CSV / JSON</label>
+        <input id="inp-file-soal" class="input-control" type="file" accept=".xlsx,.xls,.csv,.json,.txt" />
       </div>
 
       <div class="form-group">
-        <label for="inp-paste-soal">Atau Tempel Langsung Data CSV / JSON</label>
-        <textarea id="inp-paste-soal" class="input-control" rows="5" placeholder="subtes,submateri,pertanyaan,opsi_a,opsi_b,opsi_c,opsi_d,opsi_e,kunci_atau_bobot,pembahasan"></textarea>
+        <label for="inp-paste-soal">Atau Tempel Langsung Data (Opsional — CSV / JSON)</label>
+        <textarea id="inp-paste-soal" class="input-control" rows="4" placeholder="Tidak perlu diisi jika sudah memilih file Excel di atas..."></textarea>
       </div>
 
       <div id="imp-preview-box" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:12px;font-size:0.86rem;color:#334155;margin-bottom:16px;">
-        Belum ada data yang dibaca. Pilih file atau tempel teks, lalu klik <strong>Periksa Data</strong>.
+        Belum ada file yang dibaca. Pilih file <strong>.xlsx</strong> dari komputer Anda untuk langsung memeriksa isinya.
       </div>
 
       <div id="imp-progress-wrap" style="display:none;margin-bottom:16px;">
@@ -1840,7 +1964,7 @@
       <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;">
         <button id="m-imp-clear-bank" class="btn btn-danger btn-sm">Kosongkan Bank Import</button>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button id="m-imp-check" class="btn btn-outline">Periksa Data</button>
+          <button id="m-imp-check" class="btn btn-outline">Periksa Teks</button>
           <button id="m-imp-start" class="btn btn-success" disabled>Mulai Import</button>
         </div>
       </div>
@@ -1850,23 +1974,20 @@
     const txtArea = document.getElementById('inp-paste-soal');
     const btnStart = document.getElementById('m-imp-start');
 
-    const runPreview = (content) => {
-      try {
-        const res = parseImportText(content);
-        parsedValid = res.valid;
-        const cTwk = parsedValid.filter(x => x.subtes === 'TWK').length;
-        const cTiu = parsedValid.filter(x => x.subtes === 'TIU').length;
-        const cTkp = parsedValid.filter(x => x.subtes === 'TKP').length;
-        previewBox.innerHTML = `
-          <strong>Hasil Validasi:</strong> ${parsedValid.length.toLocaleString('id-ID')} soal valid
-          (TWK: <b>${cTwk}</b> · TIU: <b>${cTiu}</b> · TKP: <b>${cTkp}</b>)
-          ${res.invalidCount ? `· <span style="color:#dc2626;">${res.invalidCount} baris tidak valid (akan dilewati)</span>` : ''}.`;
-        btnStart.disabled = parsedValid.length === 0;
-      } catch (err) {
-        parsedValid = [];
-        previewBox.innerHTML = `<span style="color:#dc2626;">Format gagal dibaca: ${esc(err.message)}</span>`;
-        btnStart.disabled = true;
-      }
+    const showParseSummary = (res, fileLabel) => {
+      parsedValid = res.valid || [];
+      const bad = res.invalidRows || [];
+      const cTwk = parsedValid.filter(x => x.subtes === 'TWK').length;
+      const cTiu = parsedValid.filter(x => x.subtes === 'TIU').length;
+      const cTkp = parsedValid.filter(x => x.subtes === 'TKP').length;
+      const sampleBad = bad.slice(0, 4).map(b => `Baris ${b.rowNum}: ${esc(b.reason)}`).join('<br/>');
+
+      previewBox.innerHTML = `
+        ${fileLabel ? `<div style="font-size:0.8rem;color:#64748b;margin-bottom:4px;">Sumber: <strong>${esc(fileLabel)}</strong></div>` : ''}
+        <strong>Hasil Urai Otomatis:</strong> ${parsedValid.length.toLocaleString('id-ID')} soal siap diimport
+        (TWK: <b>${cTwk}</b> · TIU: <b>${cTiu}</b> · TKP: <b>${cTkp}</b>)
+        ${bad.length ? `<div style="color:#dc2626;margin-top:6px;">${bad.length} baris dilewati:<br/>${sampleBad}${bad.length > 4 ? '<br/>...' : ''}</div>` : ''}`;
+      btnStart.disabled = parsedValid.length === 0;
     };
 
     document.getElementById('m-imp-close')?.addEventListener('click', closeModal);
@@ -1874,20 +1995,50 @@
     document.getElementById('inp-file-soal')?.addEventListener('change', (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
+      const nameLow = file.name.toLowerCase();
+      previewBox.innerHTML = 'Membaca dan mengurai file <strong>' + esc(file.name) + '</strong>...';
+
       const reader = new FileReader();
-      reader.onload = () => {
-        const content = String(reader.result || '');
-        if (content.length < 150000) txtArea.value = content;
-        else txtArea.value = '[File besar ' + Math.round(content.length / 1024) + ' KB dimuat langsung dari memori]';
-        txtArea.dataset.rawLarge = content;
-        runPreview(content);
-      };
-      reader.readAsText(file, 'UTF-8');
+      if (nameLow.endsWith('.xlsx') || nameLow.endsWith('.xls')) {
+        reader.onload = () => {
+          try {
+            const res = parseExcelArrayBuffer(reader.result);
+            txtArea.value = '';
+            showParseSummary(res, file.name);
+          } catch (err) {
+            parsedValid = [];
+            previewBox.innerHTML = `<span style="color:#dc2626;">Gagal mengurai Excel: ${esc(err.message)}</span>`;
+            btnStart.disabled = true;
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      } else {
+        reader.onload = () => {
+          try {
+            const content = String(reader.result || '');
+            if (content.length < 120000) txtArea.value = content;
+            else txtArea.value = '';
+            const res = parseImportText(content);
+            showParseSummary(res, file.name);
+          } catch (err) {
+            parsedValid = [];
+            previewBox.innerHTML = `<span style="color:#dc2626;">Gagal membaca file: ${esc(err.message)}</span>`;
+            btnStart.disabled = true;
+          }
+        };
+        reader.readAsText(file, 'UTF-8');
+      }
     });
 
     document.getElementById('m-imp-check')?.addEventListener('click', () => {
-      const content = txtArea.value.startsWith('[File besar ') ? (txtArea.dataset.rawLarge || '') : txtArea.value;
-      runPreview(content);
+      try {
+        const res = parseImportText(txtArea.value);
+        showParseSummary(res, 'Teks Tempel');
+      } catch (err) {
+        parsedValid = [];
+        previewBox.innerHTML = `<span style="color:#dc2626;">Format gagal dibaca: ${esc(err.message)}</span>`;
+        btnStart.disabled = true;
+      }
     });
 
     btnStart?.addEventListener('click', async () => {
@@ -1920,7 +2071,7 @@
 
         bar.style.width = '100%';
         lbl.textContent = `Selesai! ${totalAdded.toLocaleString('id-ID')} soal ditambahkan` + (totalSkipped ? ` (${totalSkipped} duplikat dilewati).` : '.');
-        toast(`${totalAdded} soal berhasil diimport ke BankSoal!`, 'ok');
+        toast(`${totalAdded} soal berhasil masuk ke BankSoal!`, 'ok');
         await loadManagerOverview();
         setTimeout(closeModal, 900);
       } catch (err) {
