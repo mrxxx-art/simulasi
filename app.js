@@ -45,6 +45,11 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     route: '/masuk',
     authMode: 'login',
     guideTab: 'ringkasan',
+    guideModule: 'CPNS',
+    approverData: null,
+    approverFetching: false,
+    approverSearch: '',
+    approverFilter: 'REQUESTED',
     historyList: safeJsonParse(sessionStorage.getItem(STORAGE_HIST), []),
     historyLoaded: Boolean(sessionStorage.getItem(STORAGE_HIST)),
     historyFetching: false,
@@ -190,6 +195,7 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     state.historyList = [];
     state.historyLoaded = false;
     state.mgrData = null;
+    state.approverData = null;
     state.adminNotif = null;
     state.adminLoginAlerted = false;
     state.knownOngoingIds = new Set();
@@ -208,22 +214,23 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
   // HASH ROUTER (AMAN DI GITHUB PAGES & CLOUDFLARE PAGES)
   // ==========================================================================
 
-  function getRouteTitle(path) {
+function getRouteTitle(path) {
     const yr = getSim().tahun;
     const map = {
-      '/masuk': `Masuk Akun | CAT SKD CPNS ${yr}`,
-      '/daftar': `Daftar Peserta | CAT SKD CPNS ${yr}`,
-      '/akses-menu': `Aktivasi Akses Menu | CAT SKD CPNS ${yr}`,
-      '/beranda': `Beranda | CAT SKD CPNS ${yr}`,
-      '/simulasi': `Simulasi Ujian CAT | CAT SKD CPNS ${yr}`,
-      '/ruang-ujian': `Sedang Ujian CAT (110 Soal) | CAT SKD CPNS ${yr}`,
-      '/panduan-materi': `Panduan Materi & Trik ${yr} | CAT SKD CPNS ${yr}`,
-      '/riwayat': `Riwayat & Skor Ujian | CAT SKD CPNS ${yr}`,
-      '/hasil-ujian': `Hasil & Pembahasan Ujian | CAT SKD CPNS ${yr}`,
-      '/akun': `Pengaturan Akun | CAT SKD CPNS ${yr}`,
-      '/manajemen': `Panel Manajemen & Monitoring | CAT SKD CPNS ${yr}`
+      '/masuk': 'Masuk Akun | Simulasi CAT ASN',
+      '/daftar': 'Daftar Akun | Simulasi CAT ASN',
+      '/akses-menu': 'Aktivasi Akses Menu | CAT ASN',
+      '/beranda': `Beranda | CAT ASN ${yr}`,
+      '/simulasi': `Simulasi Ujian CAT | CAT ASN ${yr}`,
+      '/ruang-ujian': `Sedang Ujian CAT | CAT ASN ${yr}`,
+      '/panduan-materi': `Panduan Materi & Trik | CAT ASN ${yr}`,
+      '/riwayat': `Riwayat & Skor Ujian | CAT ASN ${yr}`,
+      '/hasil-ujian': `Hasil & Pembahasan Ujian | CAT ASN ${yr}`,
+      '/akun': `Pengaturan Akun | CAT ASN ${yr}`,
+      '/persetujuan': `Persetujuan Akses Menu | CAT ASN ${yr}`,
+      '/manajemen': `Panel Manajemen & Monitoring | CAT ASN ${yr}`
     };
-    return map[path] || `CAT SKD CPNS ${yr}`;
+    return map[path] || `CAT ASN ${yr}`;
   }
 
   function getRouteFromHash() {
@@ -244,6 +251,8 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     } else if (target === '/masuk' || target === '/daftar' || target === '/' || target === '/akses-menu') {
       target = '/beranda';
     } else if (target === '/manajemen' && !state.user.isManager) {
+      target = '/beranda';
+    } else if (target === '/persetujuan' && !(state.user.isManager || state.user.isApprover)) {
       target = '/beranda';
     }
 
@@ -274,8 +283,13 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
   // SVG ILLUSTRATIONS & FIGURAL RENDERER
   // ==========================================================================
 
-  function renderWorkstationSVG(compact = false) {
+function renderWorkstationSVG(compact = false, neutral = false) {
     const h = compact ? 150 : 210;
+    const badgeRightTop = neutral ? 'CAT ASN' : `CAT ${getSim().tahun}`;
+    const badgeRightVal = neutral ? 'CPNS & PPPK' : '110 SOAL';
+    const badgeLeftTop = neutral ? 'MODUL' : 'DURASI';
+    const badgeLeftVal = neutral ? 'TERPADU' : `${getSim().durasiMenit} MNT`;
+
     return `
       <svg viewBox="0 0 420 220" width="420" height="${h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ilustrasi Komputer Ujian CAT">
         <defs>
@@ -317,21 +331,20 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
         <rect x="275" y="102" width="12" height="12" rx="3" fill="#e2e8f0"/>
         <path d="M174 164h48l8 22h-64z" fill="#64748b"/>
         <rect x="148" y="184" width="100" height="8" rx="4" fill="#94a3b8"/>
-        <g transform="translate(296, 108)">
-          <rect x="0" y="0" width="96" height="58" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
-          <circle cx="22" cy="29" r="12" fill="#10b981"/>
-          <path d="M17 29l3.5 3.5 7-7" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-          <text x="41" y="25" fill="#94a3b8" font-size="9" font-weight="700">CAT ${getSim().tahun}</text>
-          <text x="41" y="40" fill="#ffffff" font-size="13" font-weight="800">110 SOAL</text>
+        <g transform="translate(284, 108)">
+          <rect x="0" y="0" width="112" height="58" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+          <circle cx="20" cy="29" r="11" fill="#10b981"/>
+          <path d="M15 29l3.5 3.5 6.5-6.5" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <text x="38" y="25" fill="#94a3b8" font-size="8.5" font-weight="700">${badgeRightTop}</text>
+          <text x="38" y="40" fill="#ffffff" font-size="11" font-weight="800">${badgeRightVal}</text>
         </g>
-        <g transform="translate(20, 44)">
-          <rect x="0" y="0" width="74" height="44" rx="10" fill="#2563eb" stroke="#93c5fd" stroke-width="1.5"/>
-          <text x="37" y="19" text-anchor="middle" fill="#dbeafe" font-size="8.5" font-weight="700">DURASI</text>
-          <text x="37" y="35" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="800">${getSim().durasiMenit} MNT</text>
+        <g transform="translate(18, 44)">
+          <rect x="0" y="0" width="78" height="44" rx="10" fill="#2563eb" stroke="#93c5fd" stroke-width="1.5"/>
+          <text x="39" y="19" text-anchor="middle" fill="#dbeafe" font-size="8.5" font-weight="700">${badgeLeftTop}</text>
+          <text x="39" y="35" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="800">${badgeLeftVal}</text>
         </g>
       </svg>`;
   }
-
   let patCounter = 0;
   function renderFiguralCellSVG(cell, size = 76) {
     if (!cell) return '<div class="fig-cell question-mark">?</div>';
@@ -456,6 +469,7 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
       case '/hasil-ujian':    bodyHtml = renderDetailResultView(); break;
       case '/akun':           bodyHtml = renderAccountView(); break;
       case '/manajemen':      bodyHtml = renderManagerView(); break;
+      case '/persetujuan':    bodyHtml = renderApproverView(); break;
       default:                bodyHtml = renderDashboard(); break;
     }
 
@@ -472,9 +486,12 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
       { path: '/riwayat', label: 'Riwayat Skor' },
       { path: '/akun', label: 'Akun' }
     ];
-    if (!isLocked && state.user && state.user.isManager) {
-      navItems.push({ path: '/manajemen', label: 'Panel Monitoring' });
-    }
+    if (!isLocked && state.user && state.user.isApprover && !state.user.isManager) {
+   navItems.push({ path: '/persetujuan', label: 'Persetujuan Menu' });
+ }
+ if (!isLocked && state.user && state.user.isManager) {
+   navItems.push({ path: '/manajemen', label: 'Panel Monitoring' });
+ }
 
     return `
       <header class="topbar">
@@ -515,21 +532,14 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
   // VIEW: LOGIN & DAFTAR
   // ==========================================================================
 
-  function renderAuthView() {
-    const sim = getSim();
+function renderAuthView() {
     const isRegister = state.route === '/daftar' || state.authMode === 'register';
     return `
       <div class="auth-wrapper">
         <section class="auth-hero">
-          <div class="auth-hero-badge">Standar Resmi ${esc(sim.regulasi)}</div>
-          <h1>Simulasi CAT SKD CPNS ${sim.tahun}</h1>
-          <p>Sistem latihan berbasis komputer dengan acak soal dinamis per peserta, nilai ambang batas resmi, panduan belajar cepat, dan rekam jejak skor otomatis.</p>
-          <div class="hero-illus-wrap">${renderWorkstationSVG(false)}</div>
-          <div class="hero-stats">
-            <div class="hero-stat"><strong>110</strong><span>Butir Soal SKD</span></div>
-            <div class="hero-stat"><strong>${sim.durasiMenit} Mnt</strong><span>Durasi Resmi</span></div>
-            <div class="hero-stat"><strong>${sim.pgTotal}</strong><span>Passing Grade</span></div>
-          </div>
+          <h1>Simulasi CAT ASN (CPNS & PPPK)</h1>
+          <p>Sistem latihan ujian berbasis komputer untuk persiapan seleksi CPNS dan PPPK dengan paket soal acak per peserta, panduan materi terpisah, serta rekam jejak skor dan pembahasan otomatis.</p>
+          <div class="hero-illus-wrap">${renderWorkstationSVG(false, true)}</div>
         </section>
 
         <section class="auth-card">
@@ -893,6 +903,21 @@ function renderAdminDashboardNotif() {
       </section>
 
       ${state.user.isManager ? renderAdminDashboardNotif() : ''}
+      ${(state.user.isApprover && !state.user.isManager) ? `
+        <section class="card-3d" style="margin-bottom:22px;border-left:5px solid #d97706;">
+          <div class="section-head" style="margin-bottom:0;">
+            <div>
+              <span class="badge badge-amber">AKSES APPROVER AKTIF</span>
+              <h3 style="margin-top:6px;">Persetujuan Buka Menu Pendaftar</h3>
+              <p style="font-size:0.86rem;color:#475569;margin-top:2px;">
+                ${state.approverData
+                  ? `Saat ini ada <strong>${state.approverData.summary.pendingRequests}</strong> pendaftar yang menunggu persetujuan buka menu.`
+                  : 'Memeriksa antrean pengajuan buka menu...'}
+              </p>
+            </div>
+            <button class="btn btn-warning btn-sm" data-go="/persetujuan">Buka Panel Persetujuan</button>
+          </div>
+        </section>` : ''}
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
         ${getUserModules().map(m => `<span class="badge ${m === 'PPPK' ? 'badge-amber' : 'badge-blue'}">Modul ${m} Aktif</span>`).join('')}
@@ -1367,18 +1392,121 @@ function renderExamRoom() {
   // VIEW: PANDUAN MATERI, RIWAYAT, DETAIL, AKUN, MONITORING
   // ==========================================================================
 
-  function renderPanduanMateri() {
-    const M = window.CAT_MATERI_2026;
+function renderPanduanMateri() {
+    const mods = getUserModules();
+    if (!mods.includes(state.guideModule)) state.guideModule = mods[0];
+    const activeMod = state.guideModule;
     const tab = state.guideTab;
+
+    const modSwitcher = mods.length > 1 ? `
+      <div class="guide-tabs" style="margin-bottom:14px;">
+        <button class="guide-tab ${activeMod === 'CPNS' ? 'active' : ''}" data-gmod="CPNS">Panduan & Trik CPNS</button>
+        <button class="guide-tab ${activeMod === 'PPPK' ? 'active' : ''}" data-gmod="PPPK">Panduan & Trik PPPK</button>
+      </div>` : '';
+
+    if (activeMod === 'PPPK') {
+      const P = window.PPPK_MATERI_2026;
+      if (!P) {
+        return `<div class="card-soft">Data panduan PPPK belum termuat. Silakan tekan Ctrl + Shift + R.</div>`;
+      }
+      const validPppkTabs = ['ringkasan', 'teknis', 'manajerial', 'sosiokultural', 'wawancara', 'waktu'];
+      const pTab = validPppkTabs.includes(tab) ? tab : 'ringkasan';
+      let content = '';
+
+      if (pTab === 'ringkasan') {
+        content = `
+          <div class="card-3d" style="margin-bottom:20px;">
+            <h3 style="margin-bottom:10px;">Struktur & Penilaian Seleksi Kompetensi PPPK (${P.ringkasan.aturan})</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Komponen</th><th>Jumlah</th><th>Sistem Skor</th><th>Maks</th><th>Fokus Utama</th></tr></thead>
+                <tbody>
+                  ${P.ringkasan.struktur.map(r => `
+                    <tr>
+                      <td><strong>${esc(r.subtes)}</strong></td><td>${esc(r.jumlah)}</td><td>${esc(r.skorBenar)}</td>
+                      <td><span class="badge badge-amber">${r.maks}</span></td><td>${esc(r.fokus)}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+            <p style="font-size:0.8rem;color:#64748b;margin-top:10px;">*Khusus jabatan Pengelola Umum Operasional, Kompetensi Teknis berjumlah 45 soal sehingga total 100 soal (skor maksimal 445).</p>
+          </div>
+          <div class="card-soft">
+            <h3 style="margin-bottom:12px;">Perbedaan Penting PPPK vs CPNS Agar Tidak Salah Strategi</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Aspek</th><th>CPNS (SKD)</th><th>PPPK (Seleksi Kompetensi)</th></tr></thead>
+                <tbody>
+                  ${P.ringkasan.perbandingan.map(b => `
+                    <tr>
+                      <td><strong>${esc(b.aspek)}</strong></td>
+                      <td style="color:#64748b;">${esc(b.cpns)}</td>
+                      <td><strong>${esc(b.pppk)}</strong></td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
+      } else if (pTab === 'teknis' || pTab === 'manajerial' || pTab === 'sosiokultural' || pTab === 'wawancara') {
+        content = P[pTab].map(it => `
+          <article class="card-soft" style="margin-bottom:16px;">
+            <h3 style="color:#92400e;margin-bottom:6px;">${esc(it.judul)}</h3>
+            <p style="font-size:0.93rem;color:#334155;">${esc(it.inti)}</p>
+            <ul class="materi-list">${it.poin.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
+            <div class="trick-box" style="border-left-color:#d97706;background:#fffbeb;"><strong>${esc(it.trik)}</strong></div>
+          </article>`).join('');
+      } else {
+        content = `
+          <div class="card-3d">
+            <h3 style="margin-bottom:12px;">Strategi Manajemen 130 Menit untuk 145 Soal PPPK</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Alokasi Waktu</th><th>Urutan Pengerjaan</th><th>Target Kecepatan</th><th>Alasan Taktis</th></tr></thead>
+                <tbody>
+                  ${P.strategiWaktu.map(w => `
+                    <tr>
+                      <td><strong>${esc(w.tahap)}</strong></td><td><span class="badge badge-amber">${esc(w.subtes)}</span></td>
+                      <td>${esc(w.target)}</td><td>${esc(w.alasan)}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
+      }
+
+      return `
+        <div class="section-head">
+          <div>
+            <h2>Panduan Materi & Trik PPPK</h2>
+            <p style="font-size:0.86rem;color:#64748b;">Panduan terstruktur untuk menaklukkan Kompetensi Teknis, Manajerial, Sosial Kultural, dan Wawancara CAT.</p>
+          </div>
+          <button class="btn btn-warning btn-sm" id="btn-guide-go-pppk">Latihan Simulasi PPPK</button>
+        </div>
+        ${modSwitcher}
+        <div class="guide-tabs">
+          <button class="guide-tab ${pTab === 'ringkasan' ? 'active' : ''}" data-gtab="ringkasan">Struktur & Penilaian</button>
+          <button class="guide-tab ${pTab === 'teknis' ? 'active' : ''}" data-gtab="teknis">Kompetensi Teknis</button>
+          <button class="guide-tab ${pTab === 'manajerial' ? 'active' : ''}" data-gtab="manajerial">Manajerial (8 Aspek)</button>
+          <button class="guide-tab ${pTab === 'sosiokultural' ? 'active' : ''}" data-gtab="sosiokultural">Sosial Kultural</button>
+          <button class="guide-tab ${pTab === 'wawancara' ? 'active' : ''}" data-gtab="wawancara">Wawancara CAT</button>
+          <button class="guide-tab ${pTab === 'waktu' ? 'active' : ''}" data-gtab="waktu">Strategi 130 Menit</button>
+        </div>
+        ${content}`;
+    }
+
+    // === PANDUAN MODUL CPNS ===
+    const M = window.CAT_MATERI_2026;
+    const validCpnsTabs = ['ringkasan', 'twk', 'tiu', 'tkp', 'waktu'];
+    const cTab = validCpnsTabs.includes(tab) ? tab : 'ringkasan';
     let content = '';
 
-    if (tab === 'ringkasan') {
+    if (cTab === 'ringkasan') {
       content = `
         <div class="card-3d" style="margin-bottom:20px;">
           <h3 style="margin-bottom:10px;">Struktur & Ambang Batas Resmi (${M.ringkasan.aturan})</h3>
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Subtes</th><th>Jumlah</th><th>Sistem Skor</th><th>Maks</th><th>Passing Grade</th><th>Fokus Utama 2026</th></tr></thead>
+              <thead><tr><th>Subtes</th><th>Jumlah</th><th>Sistem Skor</th><th>Maks</th><th>Passing Grade</th><th>Fokus Utama</th></tr></thead>
               <tbody>
                 ${M.ringkasan.struktur.map(r => `
                   <tr>
@@ -1390,10 +1518,10 @@ function renderExamRoom() {
           </div>
         </div>
         <div class="card-soft">
-          <h3 style="margin-bottom:12px;">6 Perubahan Utama Kisi-Kisi 2026 vs Sebelumnya</h3>
+          <h3 style="margin-bottom:12px;">6 Perubahan Utama Kisi-Kisi SKD Terbaru</h3>
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Subtes</th><th>Kisi-Kisi Sebelumnya</th><th>Kisi-Kisi 2026</th><th>Implikasi Belajar</th></tr></thead>
+              <thead><tr><th>Subtes</th><th>Kisi-Kisi Sebelumnya</th><th>Kisi-Kisi Terbaru</th><th>Implikasi Belajar</th></tr></thead>
               <tbody>
                 ${M.ringkasan.perubahan.map(p => `
                   <tr>
@@ -1404,15 +1532,15 @@ function renderExamRoom() {
             </table>
           </div>
         </div>`;
-    } else if (tab === 'twk' || tab === 'tiu' || tab === 'tkp') {
-      content = M[tab].map(it => `
+    } else if (cTab === 'twk' || cTab === 'tiu' || cTab === 'tkp') {
+      content = M[cTab].map(it => `
         <article class="card-soft" style="margin-bottom:16px;">
           <h3 style="color:#1e3a8a;margin-bottom:6px;">${esc(it.judul)}</h3>
           <p style="font-size:0.93rem;color:#334155;">${esc(it.inti)}</p>
           <ul class="materi-list">${it.poin.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
           <div class="trick-box"><strong>${esc(it.trik)}</strong></div>
         </article>`).join('');
-    } else if (tab === 'waktu') {
+    } else {
       content = `
         <div class="card-3d">
           <h3 style="margin-bottom:12px;">Strategi Pembagian 100 Menit Agar Tidak Kehabisan Waktu</h3>
@@ -1433,15 +1561,19 @@ function renderExamRoom() {
 
     return `
       <div class="section-head">
-        <h2>Panduan Materi & Trik Cepat Paham 2026</h2>
-        <button class="btn btn-primary btn-sm" data-go="/simulasi">Uji Kemampuan di Simulasi</button>
+        <div>
+          <h2>Panduan Materi & Trik SKD CPNS</h2>
+          <p style="font-size:0.86rem;color:#64748b;">Ringkasan materi, rumus cepat, dan strategi pengerjaan TWK, TIU, dan TKP.</p>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btn-guide-go-cpns">Latihan Simulasi CPNS</button>
       </div>
+      ${modSwitcher}
       <div class="guide-tabs">
-        <button class="guide-tab ${tab === 'ringkasan' ? 'active' : ''}" data-gtab="ringkasan">Peta Perubahan 2026</button>
-        <button class="guide-tab ${tab === 'twk' ? 'active' : ''}" data-gtab="twk">Materi & Trik TWK</button>
-        <button class="guide-tab ${tab === 'tiu' ? 'active' : ''}" data-gtab="tiu">Materi & Trik TIU</button>
-        <button class="guide-tab ${tab === 'tkp' ? 'active' : ''}" data-gtab="tkp">Rumus Poin 5 TKP</button>
-        <button class="guide-tab ${tab === 'waktu' ? 'active' : ''}" data-gtab="waktu">Strategi 100 Menit</button>
+        <button class="guide-tab ${cTab === 'ringkasan' ? 'active' : ''}" data-gtab="ringkasan">Peta Kisi-Kisi</button>
+        <button class="guide-tab ${cTab === 'twk' ? 'active' : ''}" data-gtab="twk">Materi & Trik TWK</button>
+        <button class="guide-tab ${cTab === 'tiu' ? 'active' : ''}" data-gtab="tiu">Materi & Trik TIU</button>
+        <button class="guide-tab ${cTab === 'tkp' ? 'active' : ''}" data-gtab="tkp">Rumus Poin 5 TKP</button>
+        <button class="guide-tab ${cTab === 'waktu' ? 'active' : ''}" data-gtab="waktu">Strategi 100 Menit</button>
       </div>
       ${content}`;
   }
@@ -1661,7 +1793,87 @@ function renderHistoryView() {
         </section>
       </div>`;
   }
+function renderApproverRows(users) {
+    const q = state.approverSearch.toLowerCase();
+    const filtered = users.filter(u => {
+      const matchTxt = u.fullName.toLowerCase().includes(q) || u.username.toLowerCase().includes(q);
+      const matchStatus = state.approverFilter === 'ALL' || u.menuStatus === state.approverFilter;
+      return matchTxt && matchStatus;
+    });
+    if (filtered.length === 0) {
+      return `<tr><td colspan="4" style="text-align:center;color:#64748b;padding:24px;">Tidak ada pendaftar pada filter ini.</td></tr>`;
+    }
+    return filtered.map(u => {
+      const isSelf = state.user && u.userId === state.user.userId;
+      return `
+        <tr>
+          <td>
+            <strong>${esc(u.fullName)}</strong><br/>
+            <span style="font-size:0.8rem;color:#64748b;">@${esc(u.username)}</span>
+            <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">
+              ${(u.modules || ['CPNS']).map(m => `<span class="badge ${m === 'PPPK' ? 'badge-amber' : 'badge-blue'}">${m}</span>`).join('')}
+              ${u.isApprover ? '<span class="badge badge-green">APPROVER</span>' : ''}
+            </div>
+          </td>
+          <td>
+            ${u.menuStatus === 'APPROVED' ? '<span class="badge badge-green">TERBUKA</span>'
+              : u.menuStatus === 'REQUESTED' ? '<span class="badge badge-amber">MENGAJUKAN</span>'
+              : '<span class="badge badge-slate">TERKUNCI</span>'}
+          </td>
+          <td style="font-size:0.84rem;color:#475569;">${formatDateTime(u.requestedAt || u.createdAt)}</td>
+          <td>
+            ${isSelf
+              ? '<span style="font-size:0.8rem;color:#64748b;">Akun Anda</span>'
+              : (u.menuStatus !== 'APPROVED'
+                  ? `<button class="btn btn-success btn-sm" data-app-menu="${esc(u.userId)}" data-status="APPROVED">Setujui & Buka Menu</button>`
+                  : (u.isApprover
+                      ? '<span style="font-size:0.8rem;color:#64748b;">Sesama Approver</span>'
+                      : `<button class="btn btn-outline btn-sm" data-app-menu="${esc(u.userId)}" data-status="LOCKED">Kunci Menu</button>`))}
+          </td>
+        </tr>`;
+    }).join('');
+  }
 
+  function renderApproverView() {
+    if (!(state.user && (state.user.isApprover || state.user.isManager))) return '';
+    const d = state.approverData;
+    if (!d) return `<div class="card-3d" style="text-align:center;padding:42px;color:#64748b;">Memuat daftar pengajuan buka menu...</div>`;
+
+    return `
+      <div class="section-head">
+        <div>
+          <h2>Panel Persetujuan Buka Menu (Approver)</h2>
+          <p style="font-size:0.86rem;color:#64748b;">Setujui pengajuan buka menu bagi pendaftar baru agar dapat langsung mengikuti simulasi CAT.</p>
+        </div>
+        <button id="btn-app-refresh" class="btn btn-outline btn-sm">Segarkan Antrean</button>
+      </div>
+
+      <section class="grid-4" style="margin-bottom:22px;">
+        <div class="stat-tile"><div class="label">Total Peserta</div><div class="val">${d.summary.totalUsers}</div></div>
+        <div class="stat-tile" style="border-bottom-color:#d97706;"><div class="label">Menunggu Persetujuan</div><div class="val" style="color:#d97706;">${d.summary.pendingRequests}</div></div>
+        <div class="stat-tile" style="border-bottom-color:#059669;"><div class="label">Menu Terbuka</div><div class="val">${d.summary.approvedUsers}</div></div>
+        <div class="stat-tile" style="border-bottom-color:#64748b;"><div class="label">Belum Mengajukan / Terkunci</div><div class="val">${d.summary.lockedUsers}</div></div>
+      </section>
+
+      <section class="card-3d">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
+          <input id="app-search-input" class="input-control" style="max-width:300px;" placeholder="Cari nama atau username..." value="${esc(state.approverSearch)}" />
+          <select id="app-status-filter" class="input-control" style="max-width:240px;">
+            <option value="REQUESTED" ${state.approverFilter === 'REQUESTED' ? 'selected' : ''}>Mengajukan Buka Menu (${d.summary.pendingRequests})</option>
+            <option value="ALL" ${state.approverFilter === 'ALL' ? 'selected' : ''}>Semua Peserta</option>
+            <option value="APPROVED" ${state.approverFilter === 'APPROVED' ? 'selected' : ''}>Sudah Terbuka</option>
+            <option value="LOCKED" ${state.approverFilter === 'LOCKED' ? 'selected' : ''}>Terkunci</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Peserta & Modul</th><th>Status Menu</th><th>Waktu Daftar / Ajuan</th><th>Tindakan</th></tr></thead>
+            <tbody id="app-user-tbody">${renderApproverRows(d.users)}</tbody>
+          </table>
+        </div>
+      </section>`;
+  }
+  
 function renderManagerUserRows(users) {
     const q = state.mgrSearch.toLowerCase();
     const filtered = users.filter(u => {
@@ -1679,6 +1891,7 @@ function renderManagerUserRows(users) {
           <span style="font-size:0.8rem;color:#64748b;">@${esc(u.username)}</span>
           <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">
             ${(u.modules || ['CPNS']).map(m => `<span class="badge ${m === 'PPPK' ? 'badge-amber' : 'badge-blue'}">${m}</span>`).join('')}
+            ${u.isApprover ? '<span class="badge badge-green">APPROVER</span>' : ''}
           </div>
         </td>
         <td>
@@ -1694,6 +1907,9 @@ function renderManagerUserRows(users) {
               ? `<button class="btn btn-success btn-sm" data-set-menu="${esc(u.userId)}" data-status="APPROVED">Buka Menu</button>`
               : `<button class="btn btn-outline btn-sm" data-set-menu="${esc(u.userId)}" data-status="LOCKED">Kunci</button>`}
             <button class="btn btn-outline btn-sm" data-edit-mod="${esc(u.userId)}" data-uname="${esc(u.fullName)}" data-umods="${esc((u.modules || ['CPNS']).join(','))}">Atur Modul</button>
+            <button class="btn ${u.isApprover ? 'btn-danger' : 'btn-outline'} btn-sm" data-toggle-app="${esc(u.userId)}" data-next-app="${u.isApprover ? '0' : '1'}" data-uname="${esc(u.fullName)}">
+  ${u.isApprover ? 'Cabut Approver' : 'Jadikan Approver'}
+</button>
             <button class="btn btn-warning btn-sm" data-reset-pw="${esc(u.userId)}" data-uname="${esc(u.fullName)}">Reset Password</button>
             <button class="btn btn-primary btn-sm" data-view-uhist="${esc(u.userId)}" data-uname="${esc(u.fullName)}">Riwayat</button>
           </div>
@@ -1747,15 +1963,18 @@ function renderManagerUserRows(users) {
 
       ${state.mgrTab === 'peserta' ? `
         <section class="card-3d">
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
-            <input id="mgr-search-input" class="input-control" style="max-width:300px;" placeholder="Cari nama atau username..." value="${esc(state.mgrSearch)}" />
-            <select id="mgr-status-filter" class="input-control" style="max-width:220px;">
-              <option value="ALL" ${state.mgrFilter === 'ALL' ? 'selected' : ''}>Semua Status</option>
-              <option value="REQUESTED" ${state.mgrFilter === 'REQUESTED' ? 'selected' : ''}>Mengajukan Buka Menu</option>
-              <option value="APPROVED" ${state.mgrFilter === 'APPROVED' ? 'selected' : ''}>Sudah Terbuka</option>
-              <option value="LOCKED" ${state.mgrFilter === 'LOCKED' ? 'selected' : ''}>Terkunci</option>
-            </select>
-          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-bottom:16px;">
+       <div style="display:flex;gap:10px;flex-wrap:wrap;flex:1;">
+         <input id="mgr-search-input" class="input-control" style="max-width:280px;" placeholder="Cari nama atau username..." value="${esc(state.mgrSearch)}" />
+         <select id="mgr-status-filter" class="input-control" style="max-width:210px;">
+           <option value="ALL" ${state.mgrFilter === 'ALL' ? 'selected' : ''}>Semua Status</option>
+           <option value="REQUESTED" ${state.mgrFilter === 'REQUESTED' ? 'selected' : ''}>Mengajukan Buka Menu</option>
+           <option value="APPROVED" ${state.mgrFilter === 'APPROVED' ? 'selected' : ''}>Sudah Terbuka</option>
+           <option value="LOCKED" ${state.mgrFilter === 'LOCKED' ? 'selected' : ''}>Terkunci</option>
+         </select>
+       </div>
+       <button id="btn-admin-add-user" class="btn btn-primary btn-sm">+ Tambah Akun Peserta</button>
+     </div>
           <div class="table-wrap">
             <table class="data-table">
               <thead><tr><th>Peserta & Modul</th><th>Status Menu</th><th>Tes</th><th>Skor Terbaik</th><th>Aksi Pengelolaan</th></tr></thead>
@@ -1989,6 +2208,10 @@ function renderManagerUserRows(users) {
       });
     }
 
+    if (state.route === '/beranda' && state.user.isApprover && !state.user.isManager) {
+      if (!state.approverData && !state.approverFetching) loadApproverQueue();
+    }
+
 document.querySelectorAll('[data-simmod]').forEach(b => {
       b.addEventListener('click', () => { state.activeModule = b.getAttribute('data-simmod'); render(); });
     });
@@ -2034,6 +2257,21 @@ document.querySelectorAll('[data-simmod]').forEach(b => {
     document.querySelectorAll('[data-gtab]').forEach(btn => {
       btn.addEventListener('click', () => { state.guideTab = btn.getAttribute('data-gtab'); render(); });
     });
+  document.querySelectorAll('[data-gmod]').forEach(btn => {
+   btn.addEventListener('click', () => {
+     state.guideModule = btn.getAttribute('data-gmod');
+     state.guideTab = 'ringkasan';
+     render();
+   });
+ });
+ document.getElementById('btn-guide-go-cpns')?.addEventListener('click', () => {
+   state.activeModule = 'CPNS';
+   navigate('/simulasi');
+ });
+ document.getElementById('btn-guide-go-pppk')?.addEventListener('click', () => {
+   state.activeModule = 'PPPK';
+   navigate('/simulasi');
+ });
 
     document.getElementById('btn-refresh-history')?.addEventListener('click', () => {
       state.historyLoaded = false;
@@ -2072,6 +2310,45 @@ document.querySelectorAll('[data-simmod]').forEach(b => {
       }
     });
 
+  if (state.route === '/persetujuan' && (state.user.isApprover || state.user.isManager)) {
+   if (!state.approverData && !state.approverFetching) loadApproverQueue();
+
+   document.getElementById('btn-app-refresh')?.addEventListener('click', loadApproverQueue);
+
+   const updateAppTable = () => {
+     const tb = document.getElementById('app-user-tbody');
+     if (tb && state.approverData) tb.innerHTML = renderApproverRows(state.approverData.users);
+   };
+
+   document.getElementById('app-search-input')?.addEventListener('input', (e) => {
+     state.approverSearch = e.target.value;
+     updateAppTable();
+   });
+
+   document.getElementById('app-status-filter')?.addEventListener('change', (e) => {
+     state.approverFilter = e.target.value;
+     updateAppTable();
+   });
+
+   document.getElementById('app-user-tbody')?.addEventListener('click', async (e) => {
+     const btn = e.target.closest('[data-app-menu]');
+     if (!btn) return;
+     btn.disabled = true;
+     try {
+       const res = await apiCall('adminSetMenuStatus', {
+         targetUserId: btn.getAttribute('data-app-menu'),
+         status: btn.getAttribute('data-status')
+       });
+       if (!res.ok) throw new Error(res.error);
+       toast(res.message, 'ok');
+       await loadApproverQueue();
+     } catch (err) {
+       toast(err.message, 'err');
+       btn.disabled = false;
+     }
+   });
+ }
+
     if (state.route === '/manajemen' && state.user.isManager) {
       if (!state.mgrData && !state.mgrFetching) loadManagerOverview();
 
@@ -2098,8 +2375,48 @@ document.querySelectorAll('[data-simmod]').forEach(b => {
         updateMgrTable();
       });
 
+      document.getElementById('btn-admin-add-user')?.addEventListener('click', openCreateUserModal);
+
       document.getElementById('mgr-user-tbody')?.addEventListener('click', async (e) => {
         const menuBtn = e.target.closest('[data-set-menu]');
+        if (menuBtn) {
+          menuBtn.disabled = true;
+          try {
+            const res = await apiCall('adminSetMenuStatus', {
+              targetUserId: menuBtn.getAttribute('data-set-menu'),
+              status: menuBtn.getAttribute('data-status')
+            });
+            if (!res.ok) throw new Error(res.error);
+            toast(res.message, 'ok');
+            await loadManagerOverview();
+          } catch (err) {
+            toast(err.message, 'err');
+            menuBtn.disabled = false;
+          }
+          return;
+        }
+
+        const appBtn = e.target.closest('[data-toggle-app]');
+        if (appBtn) {
+          const targetUserId = appBtn.getAttribute('data-toggle-app');
+          const nextApp = appBtn.getAttribute('data-next-app') === '1';
+          const uname = appBtn.getAttribute('data-uname');
+          const msg = nextApp
+            ? `Jadikan ${uname} sebagai Peserta sekaligus Approver agar dapat menyetujui buka menu pendaftar baru?`
+            : `Cabut hak Approver dari ${uname}?`;
+          if (!confirm(msg)) return;
+          appBtn.disabled = true;
+          try {
+            const res = await apiCall('adminSetApprover', { targetUserId, isApprover: nextApp });
+            if (!res.ok) throw new Error(res.error);
+            toast(res.message, 'ok');
+            await loadManagerOverview();
+          } catch (err) {
+            toast(err.message, 'err');
+            appBtn.disabled = false;
+          }
+          return;
+        }
         if (menuBtn) {
           menuBtn.disabled = true;
           try {
@@ -2359,6 +2676,110 @@ document.querySelectorAll('[data-simmod]').forEach(b => {
     } finally {
       state.mgrFetching = false;
     }
+  }
+
+async function loadApproverQueue() {
+    if (state.approverFetching) return;
+    state.approverFetching = true;
+    try {
+      const res = await apiCall('approverGetQueue');
+      if (!res.ok) throw new Error(res.error || 'Gagal memuat daftar persetujuan.');
+      state.approverData = res;
+      if (state.route === '/persetujuan' || state.route === '/beranda') render();
+    } catch (err) {
+      toast(err.message, 'err');
+    } finally {
+      state.approverFetching = false;
+    }
+  }
+
+  function openCreateUserModal() {
+    showModal(`
+      <div class="section-head" style="margin-bottom:12px;">
+        <h3>Tambah Akun Peserta Baru</h3>
+        <button id="m-add-close" class="btn btn-outline btn-sm">Tutup</button>
+      </div>
+      <form id="form-admin-create-user" autocomplete="off">
+        <div class="form-group">
+          <label for="add-fullname">Nama Lengkap</label>
+          <input id="add-fullname" class="input-control" type="text" placeholder="Nama lengkap peserta" required minlength="3" maxlength="80" />
+        </div>
+        <div class="grid-2" style="gap:12px;">
+          <div class="form-group">
+            <label for="add-username">Username</label>
+            <input id="add-username" class="input-control" type="text" placeholder="Contoh: siti.rahma" required pattern="[a-zA-Z0-9._]{4,30}" />
+          </div>
+          <div class="form-group">
+            <label for="add-password">Kata Sandi</label>
+            <input id="add-password" class="input-control" type="password" placeholder="Minimal 6 karakter" required minlength="6" maxlength="64" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Modul Simulasi yang Diakses</label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <label style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:10px;cursor:pointer;font-weight:700;">
+              <input type="checkbox" id="add-mod-cpns" checked /> Modul CPNS
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:10px;cursor:pointer;font-weight:700;">
+              <input type="checkbox" id="add-mod-pppk" /> Modul PPPK
+            </label>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="add-menu-status">Status Akses Menu Awal</label>
+          <select id="add-menu-status" class="input-control">
+            <option value="APPROVED" selected>Langsung Terbuka (APPROVED)</option>
+            <option value="LOCKED">Terkunci (LOCKED)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label style="display:flex;align-items:center;gap:10px;padding:11px 12px;border:1.5px solid #fcd34d;border-radius:12px;background:#fffbeb;cursor:pointer;font-weight:700;">
+            <input type="checkbox" id="add-is-approver" />
+            <span>Jadikan Peserta sekaligus Approver (dapat menyetujui buka menu pendaftar)</span>
+          </label>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" id="m-add-cancel" class="btn btn-outline">Batal</button>
+          <button type="submit" id="m-add-submit" class="btn btn-primary">Buat Akun Peserta</button>
+        </div>
+      </form>
+    `);
+
+    document.getElementById('m-add-close')?.addEventListener('click', closeModal);
+    document.getElementById('m-add-cancel')?.addEventListener('click', closeModal);
+
+    document.getElementById('form-admin-create-user')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const modules = [];
+      if (document.getElementById('add-mod-cpns')?.checked) modules.push('CPNS');
+      if (document.getElementById('add-mod-pppk')?.checked) modules.push('PPPK');
+      if (!modules.length) {
+        toast('Pilih minimal satu modul simulasi.', 'err');
+        return;
+      }
+
+      const btn = document.getElementById('m-add-submit');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan akun...';
+      try {
+        const res = await apiCall('adminCreateUser', {
+          fullName: document.getElementById('add-fullname').value.trim(),
+          username: document.getElementById('add-username').value.trim().toLowerCase(),
+          password: document.getElementById('add-password').value,
+          modules: modules,
+          menuStatus: document.getElementById('add-menu-status').value,
+          isApprover: Boolean(document.getElementById('add-is-approver')?.checked)
+        });
+        if (!res.ok) throw new Error(res.error || 'Gagal membuat akun peserta.');
+        toast(res.message, 'ok');
+        closeModal();
+        await loadManagerOverview();
+      } catch (err) {
+        toast(err.message, 'err');
+        btn.disabled = false;
+        btn.textContent = 'Buat Akun Peserta';
+      }
+    });
   }
 
   async function fetchAdminNotifications(isInitialLogin) {
