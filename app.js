@@ -209,6 +209,10 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     localStorage.removeItem(STORAGE_USER);
     localStorage.removeItem(STORAGE_EXAM);
     sessionStorage.removeItem(STORAGE_HIST);
+    state.mgrLastFetchMs = 0;
+    state.pppkMetaLoaded = false;
+    state.pppkMetaLastFetchMs = 0;
+    sessionStorage.removeItem(STORAGE_MGR);
   }
 
   function hasAccess() {
@@ -2220,13 +2224,18 @@ function renderManagerUserRows(users) {
     if (state.route === '/beranda' && state.user.isApprover && !state.user.isManager) {
       if (!state.approverData && !state.approverFetching) loadApproverQueue();
     }
-if (state.route === '/simulasi' && !state.pppkMetaFetching && (!state.pppkMetaLoaded || (state.pppkMeta && state.pppkMeta.total === 0))) {
+const needPppkRefresh = !state.pppkMetaLoaded || (state.pppkMeta.total === 0 && Date.now() - state.pppkMetaLastFetchMs > 30000);
+    if (state.route === '/simulasi' && !state.pppkMetaFetching && needPppkRefresh) {
       state.pppkMetaFetching = true;
+      state.pppkMetaLastFetchMs = Date.now();
+      const startBtn = document.getElementById('btn-start-exam');
+      if (startBtn && startBtn.disabled && syncActiveModule() === 'PPPK') {
+        startBtn.textContent = 'Memuat data Bank Soal PPPK...';
+      }
       apiCall('getPublicConfig').then(res => {
         if (res && res.ok) {
           applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta);
           state.pppkMetaLoaded = true;
-          if (state.route === '/simulasi') render();
         }
       }).catch(() => {}).finally(() => {
         state.pppkMetaFetching = false;
@@ -2437,22 +2446,6 @@ document.querySelectorAll('[data-simmod]').forEach(b => {
           } catch (err) {
             toast(err.message, 'err');
             appBtn.disabled = false;
-          }
-          return;
-        }
-        if (menuBtn) {
-          menuBtn.disabled = true;
-          try {
-            const res = await apiCall('adminSetMenuStatus', {
-              targetUserId: menuBtn.getAttribute('data-set-menu'),
-              status: menuBtn.getAttribute('data-status')
-            });
-            if (!res.ok) throw new Error(res.error);
-            toast(res.message, 'ok');
-            await loadManagerOverview();
-          } catch (err) {
-            toast(err.message, 'err');
-            menuBtn.disabled = false;
           }
           return;
         }
