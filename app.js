@@ -1311,16 +1311,15 @@
       <div class="section-head">
         <div>
           <h2>Panel Monitoring & Pengelolaan Peserta</h2>
-          <div style="margin-top:6px;">
-            <span class="badge ${d.summary.hasGeminiKey ? 'badge-green' : 'badge-red'}">
-              ${d.summary.hasGeminiKey ? 'Status AI: API Key Terpasang' : 'Status AI: API Key Belum Diatur'}
-            </span>
+          <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;">
+            <span class="badge badge-blue">Bank Soal Import: ${(d.summary.importedBankCount || 0).toLocaleString('id-ID')} Soal</span>
+            <span class="badge badge-green">Mesin Variasi Acak: ${(d.summary.proceduralVariations || 50000).toLocaleString('id-ID')}+ Kombinasi</span>
           </div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
           <button id="btn-mgr-refresh" class="btn btn-outline btn-sm">Segarkan Data</button>
-          <button id="btn-set-apikey" class="btn btn-warning btn-sm">Atur API Key AI</button>
-          <button id="btn-gen-ai" class="btn btn-success btn-sm">Tambah Soal AI (${d.summary.extraAiBankCount})</button>
+          <button id="btn-dl-template" class="btn btn-outline btn-sm">Unduh Template CSV</button>
+          <button id="btn-open-import" class="btn btn-success btn-sm">Import Bank Soal</button>
         </div>
       </div>
       <section class="grid-4" style="margin-bottom:22px;">
@@ -1537,57 +1536,8 @@
       document.querySelectorAll('[data-mgr-detail]').forEach(btn => {
         btn.addEventListener('click', () => openHistoryDetail(btn.getAttribute('data-mgr-detail'), true));
       });
-      document.getElementById('btn-set-apikey')?.addEventListener('click', () => {
-        showModal(`
-          <h3 style="margin-bottom:8px;">Atur Gemini API Key</h3>
-          <p style="font-size:0.88rem;color:#475569;margin-bottom:14px;">
-            Tempel API Key dari Google AI Studio (<code>AIza...</code>) atau Vertex AI (<code>AQ....</code>). Kunci disimpan aman di server Apps Script.
-          </p>
-          <div class="form-group">
-            <label for="inp-gemini-key">GEMINI_API_KEY</label>
-            <input id="inp-gemini-key" class="input-control" type="password" placeholder="Tempel API Key di sini..." autocomplete="off" />
-          </div>
-          <div style="display:flex;gap:10px;justify-content:flex-end;">
-            <button id="m-key-cancel" class="btn btn-outline">Batal</button>
-            <button id="m-key-save" class="btn btn-primary">Simpan API Key</button>
-          </div>
-        `);
-        document.getElementById('m-key-cancel')?.addEventListener('click', closeModal);
-        document.getElementById('m-key-save')?.addEventListener('click', async (ev) => {
-          const val = (document.getElementById('inp-gemini-key')?.value || '').trim();
-          if (val.length < 15) { toast('Tempel API Key yang valid terlebih dahulu.', 'err'); return; }
-          const b = ev.currentTarget;
-          b.disabled = true;
-          b.textContent = 'Menyimpan...';
-          try {
-            const res = await apiCall('adminSetApiKey', { apiKey: val });
-            if (!res.ok) throw new Error(res.error);
-            toast(res.message, 'ok');
-            closeModal();
-            await loadManagerOverview();
-          } catch (err) {
-            toast(err.message, 'err');
-            b.disabled = false;
-            b.textContent = 'Simpan API Key';
-          }
-        });
-      });
-      
-      document.getElementById('btn-gen-ai')?.addEventListener('click', async (e) => {
-        const btn = e.currentTarget;
-        btn.disabled = true;
-        btn.textContent = 'Menghasilkan soal AI...';
-        try {
-          const res = await apiCall('adminGenerateAISoal');
-          if (!res.ok) throw new Error(res.error);
-          toast(res.message, 'ok');
-          await loadManagerOverview();
-        } catch (err) {
-          toast(err.message, 'err');
-          btn.disabled = false;
-          render();
-        }
-      });
+      document.getElementById('btn-dl-template')?.addEventListener('click', downloadCsvTemplate);
+      document.getElementById('btn-open-import')?.addEventListener('click', openImportSoalModal);
     }
   }
 
@@ -1680,6 +1630,324 @@
       closeModal();
       toast(err.message, 'err');
     }
+  }
+  // ==========================================================================
+  // IMPORT BANK SOAL MASSAL (CSV & JSON DENGAN AUTO-CHUNKING 300 SOAL/BATCH)
+  // ==========================================================================
+
+  function downloadCsvTemplate() {
+    const rows = [
+      ['subtes', 'submateri', 'pertanyaan', 'opsi_a', 'opsi_b', 'opsi_c', 'opsi_d', 'opsi_e', 'kunci_atau_bobot', 'pembahasan'],
+      [
+        'TWK',
+        'Empat Konsensus Kebangsaan',
+        'Pasal 37 ayat (5) UUD NRI Tahun 1945 menegaskan ketentuan khusus mengenai bagian yang tidak dapat dilakukan perubahan, yaitu ...',
+        'Bentuk Negara Kesatuan Republik Indonesia',
+        'Masa jabatan pimpinan lembaga tinggi negara',
+        'Susunan kementerian dan badan nonkementerian',
+        'Tata cara pemilihan kepala daerah secara teknis',
+        'Alokasi anggaran belanja pendidikan tahunan',
+        'A',
+        'Pasal 37 ayat (5) UUD NRI 1945 secara tegas menetapkan bahwa bentuk NKRI tidak dapat diubah.'
+      ],
+      [
+        'TIU',
+        'Verbal - Penalaran Induktif',
+        'Tiga unit layanan yang menerapkan formulir daring, antrean digital, dan tanda tangan elektronik memangkas waktu proses rata-rata 55%, sedangkan dua unit manual tetap stagnan. Generalisasi induktif paling kuat adalah ...',
+        'Digitalisasi proses administrasi cenderung mempercepat waktu layanan publik secara signifikan.',
+        'Semua unit layanan manual pasti ditutup tahun depan.',
+        'Tanda tangan elektronik adalah satu-satunya penentu kepuasan masyarakat.',
+        'Seluruh warga tidak lagi memerlukan layanan tatap muka.',
+        'Waktu layanan manual selalu lebih dari satu minggu.',
+        'A',
+        'Penalaran induktif menarik prinsip umum proporsional dari fakta empiris tanpa klaim mutlak.'
+      ],
+      [
+        'TKP',
+        'Adaptasi terhadap Perkembangan TIK',
+        'Instansi Anda meluncurkan aplikasi arsip digital baru yang wajib dipakai mulai bulan ini, namun beberapa rekan senior kesulitan menggunakannya. Sikap Anda adalah ...',
+        'Segera menguasai aplikasi secara mandiri lalu membantu membimbing rekan senior dengan sabar.',
+        'Mempelajari aplikasi untuk tugas sendiri dan menyarankan rekan ikut pelatihan resmi.',
+        'Menggunakan aplikasi hanya untuk berkas penting agar tidak salah input.',
+        'Menunggu sistem diperbaiki dulu sebelum mulai menggunakannya secara penuh.',
+        'Mengusulkan agar unit tetap menggunakan pencatatan buku manual saja.',
+        '5|4|3|2|1',
+        'Adaptasi Perkembangan TIK poin 5 menggabungkan kemandirian belajar digital dan dukungan kolaboratif kepada rekan kerja.'
+      ]
+    ];
+
+    const csv = '\uFEFF' + rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'template-bank-soal-cpns-2026.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast('Template CSV berhasil diunduh.', 'ok');
+  }
+
+  function parseCsvMatrix(text) {
+    const clean = String(text || '').replace(/^\uFEFF/, '').trim();
+    if (!clean) return [];
+    // Deteksi otomatis pemisah koma (Google Sheets) atau titik koma (Excel Indonesia)
+    const firstLine = clean.split(/\r?\n/)[0] || '';
+    const delimiter = (firstLine.split(';').length > firstLine.split(',').length) ? ';' : ',';
+
+    const rows = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (clean[i + 1] === '"') { field += '"'; i++; }
+          else inQuotes = false;
+        } else {
+          field += ch;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === delimiter) {
+          row.push(field.trim());
+          field = '';
+        } else if (ch === '\r' || ch === '\n') {
+          if (ch === '\r' && clean[i + 1] === '\n') i++;
+          row.push(field.trim());
+          if (row.some(cell => cell !== '')) rows.push(row);
+          row = [];
+          field = '';
+        } else {
+          field += ch;
+        }
+      }
+    }
+    row.push(field.trim());
+    if (row.some(cell => cell !== '')) rows.push(row);
+    return rows;
+  }
+
+  function normalizeImportedRecord(raw) {
+    const subtes = String(raw.subtes || '').toUpperCase().trim();
+    if (!['TWK', 'TIU', 'TKP'].includes(subtes)) return null;
+
+    const pertanyaan = String(raw.pertanyaan || '').trim();
+    if (pertanyaan.length < 15) return null;
+
+    let opsi = Array.isArray(raw.opsi)
+      ? raw.opsi.map(x => String(x || '').trim())
+      : [raw.opsi_a, raw.opsi_b, raw.opsi_c, raw.opsi_d, raw.opsi_e].map(x => String(x || '').trim());
+
+    if (opsi.length !== 5 || opsi.some(x => !x)) return null;
+
+    const item = {
+      subtes,
+      submateri: String(raw.submateri || '').trim(),
+      pertanyaan,
+      opsi,
+      pembahasan: String(raw.pembahasan || '').trim()
+    };
+
+    if (subtes === 'TKP') {
+      let w = raw.bobot_tkp;
+      if (!Array.isArray(w)) {
+        const s = String(raw.kunci_atau_bobot || raw.bobot_tkp || '').trim();
+        w = s.split(/[|;,/\-\s]+/).filter(Boolean).map(Number);
+      }
+      if (!Array.isArray(w) || w.length !== 5) return null;
+      const sorted = w.slice().sort((a, b) => a - b);
+      if (sorted[0] !== 1 || sorted[1] !== 2 || sorted[2] !== 3 || sorted[3] !== 4 || sorted[4] !== 5) return null;
+      item.bobot_tkp = w.map(Number);
+    } else {
+      let idx = raw.kunci_index;
+      if (idx === undefined || idx === null || idx === '') {
+        const k = String(raw.kunci_atau_bobot || raw.kunci || '').toUpperCase().trim();
+        const map = { A: 0, B: 1, C: 2, D: 3, E: 4 };
+        idx = map[k] !== undefined ? map[k] : Number(k);
+      }
+      idx = Number(idx);
+      if (!Number.isInteger(idx) || idx < 0 || idx > 4) return null;
+      item.kunci_index = idx;
+    }
+
+    return item;
+  }
+
+  function parseImportText(rawText) {
+    const trimmed = String(rawText || '').replace(/^\uFEFF/, '').trim();
+    if (!trimmed) return { valid: [], invalidCount: 0 };
+
+    let rawRecords = [];
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      const parsed = JSON.parse(trimmed);
+      rawRecords = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.soal) ? parsed.soal : [parsed]);
+    } else {
+      const matrix = parseCsvMatrix(trimmed);
+      if (matrix.length < 2) return { valid: [], invalidCount: 0 };
+      const headers = matrix[0].map(h => h.toLowerCase().trim());
+      for (let i = 1; i < matrix.length; i++) {
+        const obj = {};
+        headers.forEach((h, idx) => { obj[h] = matrix[i][idx] || ''; });
+        rawRecords.push(obj);
+      }
+    }
+
+    const valid = [];
+    let invalidCount = 0;
+    for (let i = 0; i < rawRecords.length; i++) {
+      const clean = normalizeImportedRecord(rawRecords[i]);
+      if (clean) valid.push(clean);
+      else invalidCount++;
+    }
+    return { valid, invalidCount };
+  }
+
+  function openImportSoalModal() {
+    let parsedValid = [];
+
+    showModal(`
+      <div class="section-head" style="margin-bottom:12px;">
+        <h3>Import Bank Soal Massal (CSV / JSON)</h3>
+        <button id="m-imp-close" class="btn btn-outline btn-sm">Tutup</button>
+      </div>
+      <p style="font-size:0.86rem;color:#475569;margin-bottom:14px;">
+        Unggah file <strong>.csv</strong> (dari Excel/Google Sheets) atau <strong>.json</strong>. Pengiriman otomatis dibagi per 300 soal agar mendukung ribuan hingga puluhan ribu soal tanpa gagal.
+      </p>
+
+      <div class="form-group">
+        <label for="inp-file-soal">Pilih File CSV atau JSON</label>
+        <input id="inp-file-soal" class="input-control" type="file" accept=".csv,.json,.txt" />
+      </div>
+
+      <div class="form-group">
+        <label for="inp-paste-soal">Atau Tempel Langsung Data CSV / JSON</label>
+        <textarea id="inp-paste-soal" class="input-control" rows="5" placeholder="subtes,submateri,pertanyaan,opsi_a,opsi_b,opsi_c,opsi_d,opsi_e,kunci_atau_bobot,pembahasan"></textarea>
+      </div>
+
+      <div id="imp-preview-box" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:12px;font-size:0.86rem;color:#334155;margin-bottom:16px;">
+        Belum ada data yang dibaca. Pilih file atau tempel teks, lalu klik <strong>Periksa Data</strong>.
+      </div>
+
+      <div id="imp-progress-wrap" style="display:none;margin-bottom:16px;">
+        <div style="height:10px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+          <div id="imp-progress-bar" style="height:100%;width:0%;background:#10b981;transition:width 0.2s;"></div>
+        </div>
+        <div id="imp-progress-text" style="font-size:0.8rem;color:#475569;margin-top:6px;">Memproses...</div>
+      </div>
+
+      <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;">
+        <button id="m-imp-clear-bank" class="btn btn-danger btn-sm">Kosongkan Bank Import</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="m-imp-check" class="btn btn-outline">Periksa Data</button>
+          <button id="m-imp-start" class="btn btn-success" disabled>Mulai Import</button>
+        </div>
+      </div>
+    `);
+
+    const previewBox = document.getElementById('imp-preview-box');
+    const txtArea = document.getElementById('inp-paste-soal');
+    const btnStart = document.getElementById('m-imp-start');
+
+    const runPreview = (content) => {
+      try {
+        const res = parseImportText(content);
+        parsedValid = res.valid;
+        const cTwk = parsedValid.filter(x => x.subtes === 'TWK').length;
+        const cTiu = parsedValid.filter(x => x.subtes === 'TIU').length;
+        const cTkp = parsedValid.filter(x => x.subtes === 'TKP').length;
+        previewBox.innerHTML = `
+          <strong>Hasil Validasi:</strong> ${parsedValid.length.toLocaleString('id-ID')} soal valid
+          (TWK: <b>${cTwk}</b> · TIU: <b>${cTiu}</b> · TKP: <b>${cTkp}</b>)
+          ${res.invalidCount ? `· <span style="color:#dc2626;">${res.invalidCount} baris tidak valid (akan dilewati)</span>` : ''}.`;
+        btnStart.disabled = parsedValid.length === 0;
+      } catch (err) {
+        parsedValid = [];
+        previewBox.innerHTML = `<span style="color:#dc2626;">Format gagal dibaca: ${esc(err.message)}</span>`;
+        btnStart.disabled = true;
+      }
+    };
+
+    document.getElementById('m-imp-close')?.addEventListener('click', closeModal);
+
+    document.getElementById('inp-file-soal')?.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const content = String(reader.result || '');
+        if (content.length < 150000) txtArea.value = content;
+        else txtArea.value = '[File besar ' + Math.round(content.length / 1024) + ' KB dimuat langsung dari memori]';
+        txtArea.dataset.rawLarge = content;
+        runPreview(content);
+      };
+      reader.readAsText(file, 'UTF-8');
+    });
+
+    document.getElementById('m-imp-check')?.addEventListener('click', () => {
+      const content = txtArea.value.startsWith('[File besar ') ? (txtArea.dataset.rawLarge || '') : txtArea.value;
+      runPreview(content);
+    });
+
+    btnStart?.addEventListener('click', async () => {
+      if (!parsedValid.length) return;
+      btnStart.disabled = true;
+      document.getElementById('m-imp-check').disabled = true;
+      document.getElementById('m-imp-clear-bank').disabled = true;
+
+      const wrap = document.getElementById('imp-progress-wrap');
+      const bar = document.getElementById('imp-progress-bar');
+      const lbl = document.getElementById('imp-progress-text');
+      wrap.style.display = 'block';
+
+      const chunkSize = 300;
+      let totalAdded = 0;
+      let totalSkipped = 0;
+
+      try {
+        for (let offset = 0; offset < parsedValid.length; offset += chunkSize) {
+          const batch = parsedValid.slice(offset, offset + chunkSize);
+          const pct = Math.min(99, Math.round((offset / parsedValid.length) * 100));
+          bar.style.width = pct + '%';
+          lbl.textContent = `Mengirim soal ${offset + 1}–${Math.min(parsedValid.length, offset + batch.length)} dari ${parsedValid.length}...`;
+
+          const res = await apiCall('adminImportSoal', { items: batch });
+          if (!res.ok) throw new Error(res.error || 'Gagal mengimport gelombang data.');
+          totalAdded += Number(res.added || 0);
+          totalSkipped += Number(res.skipped || 0);
+        }
+
+        bar.style.width = '100%';
+        lbl.textContent = `Selesai! ${totalAdded.toLocaleString('id-ID')} soal ditambahkan` + (totalSkipped ? ` (${totalSkipped} duplikat dilewati).` : '.');
+        toast(`${totalAdded} soal berhasil diimport ke BankSoal!`, 'ok');
+        await loadManagerOverview();
+        setTimeout(closeModal, 900);
+      } catch (err) {
+        toast(err.message, 'err');
+        btnStart.disabled = false;
+        document.getElementById('m-imp-check').disabled = false;
+        document.getElementById('m-imp-clear-bank').disabled = false;
+      }
+    });
+
+    document.getElementById('m-imp-clear-bank')?.addEventListener('click', async (ev) => {
+      if (!confirm('Yakin mengosongkan seluruh soal hasil import di sheet BankSoal? Soal bawaan sistem tetap aman.')) return;
+      const b = ev.currentTarget;
+      b.disabled = true;
+      b.textContent = 'Mengosongkan...';
+      try {
+        const res = await apiCall('adminClearBankSoal');
+        if (!res.ok) throw new Error(res.error);
+        toast(res.message, 'ok');
+        await loadManagerOverview();
+        closeModal();
+      } catch (err) {
+        toast(err.message, 'err');
+        b.disabled = false;
+        b.textContent = 'Kosongkan Bank Import';
+      }
+    });
   }
 
   function showModal(innerHtml) {
