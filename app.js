@@ -39,6 +39,8 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     user: safeJsonParse(localStorage.getItem(STORAGE_USER), null),
     simConfig: Object.assign({}, DEFAULT_SIM, safeJsonParse(localStorage.getItem(STORAGE_SIM), {})),
     pppkConfig: Object.assign({}, DEFAULT_PPPK, safeJsonParse(localStorage.getItem(STORAGE_PPPK), {})),
+    cpnsMeta: { total: 0, TWK: 0, TIU: 0, TKP: 0 },
+    cpnsMetaLoaded: false,
     pppkMeta: { tahun: '2026', total: 0, counts: { TEKNIS: 0, MANAJERIAL: 0, SOSIOKULTURAL: 0, WAWANCARA: 0 }, jabatanCounts: {} },
     pppkMetaLoaded: false,
     pppkMetaFetching: false,
@@ -100,7 +102,7 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     return state.activeModule;
   }
 
-  function applySimConfig(cfg, pppkCfg, pppkMeta) {
+  function applySimConfig(cfg, pppkCfg, pppkMeta, cpnsMeta) {
     let changed = false;
     if (cfg && typeof cfg === 'object') {
       const merged = Object.assign({}, DEFAULT_SIM, cfg);
@@ -117,6 +119,10 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     if (pppkMeta && typeof pppkMeta === 'object') {
       state.pppkMeta = pppkMeta;
       state.pppkMetaLoaded = true;
+    }
+    if (cpnsMeta && typeof cpnsMeta === 'object') {
+      state.cpnsMeta = cpnsMeta;
+      state.cpnsMetaLoaded = true;
     }
     return changed;
   }
@@ -238,6 +244,7 @@ const STORAGE_SIM = 'cat2026_sim_config_v1';
     sessionStorage.removeItem(STORAGE_HIST);
     state.mgrLastFetchMs = 0;
     state.pppkMetaLoaded = false;
+    state.cpnsMetaLoaded = false;
     state.pppkMetaLastFetchMs = 0;
     sessionStorage.removeItem(STORAGE_MGR);
   }
@@ -670,7 +677,7 @@ function renderAuthView() {
       try {
         const res = await apiCall('login', { username, password });
         if (!res.ok) throw new Error(res.error || 'Gagal masuk.');
-        if (res.simConfig) applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta);
+        if (res.simConfig) applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta, res.cpnsMeta);
    saveSession(res.token, res.user);
    toast('Berhasil masuk.', 'ok');
    navigate(hasAccess() ? '/beranda' : '/akses-menu', true);
@@ -1092,6 +1099,12 @@ function renderAdminDashboardNotif() {
         </div>`;
     }
 
+    const cm = state.cpnsMeta || { total: 0, TWK: 0, TIU: 0, TKP: 0 };
+    const qTwk = Math.min(30, cm.TWK || 0);
+    const qTiu = Math.min(35, cm.TIU || 0);
+    const qTkp = Math.min(45, cm.TKP || 0);
+    const estCpnsTotal = qTwk + qTiu + qTkp;
+
     return `
       ${modSwitcher}
       <div class="grid-2" style="align-items:start;">
@@ -1099,24 +1112,29 @@ function renderAdminDashboardNotif() {
           <span class="badge badge-blue">MODUL CPNS · Tahun ${sim.tahun}</span>
           <h2 style="margin:12px 0 8px;">Persiapan Simulasi SKD CPNS ${sim.tahun}</h2>
           <p style="color:#475569;font-size:0.94rem;margin-bottom:18px;">
-            Acuan aktif: <strong>${esc(sim.regulasi)}</strong>. Setiap kali memulai ujian, sistem secara otomatis menyusun 110 soal acak berbeda agar tiap peserta dan tiap ulangan mendapat paket soal segar.
+            Acuan aktif: <strong>${esc(sim.regulasi)}</strong>. Seluruh soal CPNS diambil langsung dari Bank Soal Tahun ${sim.tahun} dan diacak berbeda pada setiap sesi.
           </p>
           <div class="table-wrap" style="margin-bottom:20px;">
             <table class="data-table">
               <thead>
-                <tr><th>Subtes</th><th>Soal</th><th>Penilaian</th><th>Passing Grade</th></tr>
+                <tr><th>Subtes</th><th>Soal Sesi</th><th>Penilaian</th><th>Passing Grade</th></tr>
               </thead>
               <tbody>
-                <tr><td><strong>TWK</strong></td><td>30</td><td>Benar +5, Salah 0</td><td>${sim.pgTwk} / 150</td></tr>
-                <tr><td><strong>TIU</strong></td><td>35</td><td>Benar +5, Salah 0</td><td>${sim.pgTiu} / 175</td></tr>
-                <tr><td><strong>TKP</strong></td><td>45</td><td>Skala 1–5, Kosong 0</td><td>${sim.pgTkp} / 225</td></tr>
-                <tr><td><strong>Total</strong></td><td><strong>110</strong></td><td><strong>Waktu ${sim.durasiMenit} Menit</strong></td><td><strong>${sim.pgTotal} / 550</strong></td></tr>
+                <tr><td><strong>TWK</strong></td><td>${qTwk} / 30</td><td>Benar +5, Salah 0</td><td>${sim.pgTwk} / 150</td></tr>
+                <tr><td><strong>TIU</strong></td><td>${qTiu} / 35</td><td>Benar +5, Salah 0</td><td>${sim.pgTiu} / 175</td></tr>
+                <tr><td><strong>TKP</strong></td><td>${qTkp} / 45</td><td>Skala 1–5, Kosong 0</td><td>${sim.pgTkp} / 225</td></tr>
+                <tr><td><strong>Total</strong></td><td><strong>${estCpnsTotal} Soal</strong></td><td><strong>Waktu ${sim.durasiMenit} Menit</strong></td><td><strong>${sim.pgTotal} / 550</strong></td></tr>
               </tbody>
             </table>
           </div>
-          <button id="btn-start-exam" class="btn btn-primary btn-block">Mulai Ujian CAT CPNS ${sim.tahun} Sekarang</button>
+          <button id="btn-start-exam" class="btn btn-primary btn-block" ${estCpnsTotal === 0 ? 'disabled' : ''}>
+            ${state.pppkMetaFetching && estCpnsTotal === 0
+              ? 'Memuat data Bank Soal CPNS...'
+              : (estCpnsTotal === 0
+                  ? 'Bank Soal CPNS Tahun ' + sim.tahun + ' Belum Tersedia'
+                  : 'Mulai Ujian CAT CPNS ' + sim.tahun + ' Sekarang')}
+          </button>
         </section>
-
         <section class="card-soft">
           <div style="margin-bottom:16px;">${renderWorkstationSVG(true)}</div>
           <h3 style="margin-bottom:10px;">Tata Tertib Simulasi CPNS</h3>
@@ -2330,8 +2348,8 @@ function renderManagerUserRows(users) {
                 <div class="form-group">
                   <label for="sim-bank-mode">Mode Pengambilan Bank Soal Tahun ${sim.tahun}</label>
                   <select id="sim-bank-mode" class="input-control">
-                    <option value="CAMPURAN" ${sim.bankMode === 'CAMPURAN' ? 'selected' : ''}>Campuran (Prioritas Bank Import Tahun Aktif + Mesin Soal Bawaan)</option>
-                    <option value="KHUSUS_IMPORT" ${sim.bankMode === 'KHUSUS_IMPORT' ? 'selected' : ''}>Khusus Bank Soal Import Tahun Aktif (Lengkapi otomatis jika kurang)</option>
+                    <option value="KHUSUS_IMPORT" ${sim.bankMode === 'KHUSUS_IMPORT' ? 'selected' : ''}>100% Bank Soal Import Tahun Aktif (Proporsional per Submateri)</option>
+                    <option value="CAMPURAN" ${sim.bankMode === 'CAMPURAN' ? 'selected' : ''}>Acak Merata dari Bank Soal Tahun Aktif</option>
                   </select>
                 </div>
                 <button type="submit" id="btn-save-sim" class="btn btn-primary btn-block">Simpan & Terapkan Modul CPNS</button>
@@ -2348,7 +2366,7 @@ function renderManagerUserRows(users) {
                   <thead><tr><th>Tahun</th><th>TWK</th><th>TIU</th><th>TKP</th><th>Total</th><th>Aksi</th></tr></thead>
                   <tbody>
                     ${yearsList.length === 0
-                      ? `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px;">Belum ada bank soal CPNS import. Sistem tetap berjalan dengan 50.000+ variasi lokal.</td></tr>`
+                      ? `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px;">Belum ada bank soal CPNS. Klik "Template CPNS (.xlsx)" lalu import soal CPNS di sini.</td></tr>`
                       : yearsList.map(yr => {
                           const row = bankByYear[yr];
                           const isActive = Number(yr) === Number(sim.tahun);
@@ -2489,17 +2507,20 @@ function renderManagerUserRows(users) {
     if (state.route === '/beranda' && state.user.isApprover && !state.user.isManager) {
       if (!state.approverData && !state.approverFetching) loadApproverQueue();
     }
-const needPppkRefresh = !state.pppkMetaLoaded || (state.pppkMeta.total === 0 && Date.now() - state.pppkMetaLastFetchMs > 30000);
-    if (state.route === '/simulasi' && !state.pppkMetaFetching && needPppkRefresh) {
+const needBankMetaRefresh = !state.pppkMetaLoaded || !state.cpnsMetaLoaded ||
+      ((state.pppkMeta.total === 0 || state.cpnsMeta.total === 0) && Date.now() - state.pppkMetaLastFetchMs > 30000);
+    if (state.route === '/simulasi' && !state.pppkMetaFetching && needBankMetaRefresh) {
       state.pppkMetaFetching = true;
       state.pppkMetaLastFetchMs = Date.now();
       const startBtn = document.getElementById('btn-start-exam');
-      if (startBtn && startBtn.disabled && syncActiveModule() === 'PPPK') {
-        startBtn.textContent = 'Memuat data Bank Soal PPPK...';
+      if (startBtn && startBtn.disabled) {
+        startBtn.textContent = syncActiveModule() === 'PPPK'
+          ? 'Memuat data Bank Soal PPPK...'
+          : 'Memuat data Bank Soal CPNS...';
       }
       apiCall('getPublicConfig').then(res => {
         if (res && res.ok) {
-          applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta);
+          applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta, res.cpnsMeta);
           state.pppkMetaLoaded = true;
         }
       }).catch(() => {}).finally(() => {
@@ -3865,7 +3886,7 @@ function downloadPppkExcelTemplate() {
 
       apiCall('validateSession').then(res => {
         if (res && res.ok && res.user) {
-          const simChanged = applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta);
+          const simChanged = applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta, res.cpnsMeta)
           const userChanged = JSON.stringify(res.user) !== JSON.stringify(state.user);
           saveSession(state.token, res.user);
           if (simChanged || userChanged) {
@@ -3886,7 +3907,7 @@ function downloadPppkExcelTemplate() {
 
     navigate(initialRoute === '/daftar' ? '/daftar' : '/masuk', true);
     apiCall('getPublicConfig').then(res => {
-      if (res && res.ok && applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta)) {
+      if (res && res.ok && applySimConfig(res.simConfig, res.pppkConfig, res.pppkMeta, res.cpnsMeta)) {
         document.title = getRouteTitle(state.route);
         render();
       }
